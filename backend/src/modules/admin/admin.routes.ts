@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import { AccountStatus, ApprovalStatus, ModerationStatus, RoleName } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/prisma.js';
@@ -9,6 +10,7 @@ import { sendSuccess } from '../../utils/apiResponse.js';
 import { AppError } from '../../utils/appError.js';
 
 const router = Router();
+const SALT_ROUNDS = 10;
 
 // Strictly ADMIN-only for every route in this module
 router.use(authenticate, authorizeRoles(RoleName.ADMIN));
@@ -28,7 +30,40 @@ const reviewModerationSchema = z.object({
 
 const userStatusSchema = z.object({
   body: z.object({
-    accountStatus: z.enum(['ACTIVE', 'SUSPENDED']),
+    accountStatus: z.enum(['ACTIVE', 'SUSPENDED', 'PENDING']),
+  }),
+});
+
+const createAdminUserSchema = z.object({
+  body: z.object({
+    fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').max(150),
+    email: z.string().trim().toLowerCase().email('Please enter a valid email address'),
+    phone: z.string().trim().max(30).optional().or(z.literal('')),
+    password: z
+      .string()
+      .min(8, 'Password must be at least 8 characters')
+      .max(72)
+      .regex(/[A-Za-z]/, 'Password must contain at least one letter')
+      .regex(/[0-9]/, 'Password must contain at least one number'),
+    role: z.nativeEnum(RoleName),
+    accountStatus: z.nativeEnum(AccountStatus).default(AccountStatus.ACTIVE),
+  }),
+});
+
+const updateAdminUserSchema = z.object({
+  body: z.object({
+    fullName: z.string().trim().min(2).max(150).optional(),
+    phone: z.string().trim().max(30).nullable().optional(),
+    role: z.nativeEnum(RoleName).optional(),
+    accountStatus: z.nativeEnum(AccountStatus).optional(),
+    newPassword: z
+      .string()
+      .min(8, 'New password must be at least 8 characters')
+      .max(72)
+      .regex(/[A-Za-z]/, 'Password must contain at least one letter')
+      .regex(/[0-9]/, 'Password must contain at least one number')
+      .optional()
+      .or(z.literal('')),
   }),
 });
 
@@ -55,6 +90,22 @@ router.get('/dashboard', async (_req, res, next) => {
           accountStatus: true,
           createdAt: true,
           role: { select: { roleName: true } },
+          guideProfile: {
+            select: {
+              guideId: true,
+              approvalStatus: true,
+              _count: { select: { tourPackages: true } },
+            },
+          },
+          _count: {
+            select: {
+              ownedHotels: true,
+              hotelBookings: true,
+              tourBookings: true,
+              guideBookings: true,
+              reviews: true,
+            },
+          },
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -193,6 +244,14 @@ router.get('/dashboard', async (_req, res, next) => {
           role: u.role.roleName,
           accountStatus: u.accountStatus,
           createdAt: u.createdAt,
+          stats: {
+            hotelsCount: u._count.ownedHotels,
+            bookingsCount:
+              u._count.hotelBookings + u._count.tourBookings + u._count.guideBookings,
+            reviewsCount: u._count.reviews,
+            toursCount: u.guideProfile?._count.tourPackages ?? 0,
+            guideApprovalStatus: u.guideProfile?.approvalStatus ?? null,
+          },
         })),
         destinations,
         listings,
@@ -305,5 +364,214 @@ router.patch(
     }
   }
 );
+
+// Admin: Create a new user account with any RBAC role (Customer, Hotel Owner, Guide, or Admin)
+router.post('/users', validateRequest(createAdminUserSchema), async (req, res, next) => {
+  try {
+    const { fullName, email, phone, password, role, accountStatus } = req.body as {
+      fullName: string;
+      email: string;
+      phone?: string;
+      password: string;
+      role: RoleName;
+      accountStatus: AccountStatus;
+    };
+
+    const existing = await prisma.user.findUnique({ where: { email }, select: { userId: true } });
+    if (existing) {
+      throw new AppError('An account with this email address already exists', 409);
+    }
+
+    const roleRecord = await prisma.role.upsert({
+      where: { roleName: role },
+      update: {},
+      create: { roleName: role },
+    });
+
+    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+
+    const created = await prisma.user.create({
+      data: {
+        fullName: fullName.trim(),
+        email,
+        phone: phone?.trim() || null,
+        passwordHash,
+        roleId: roleRecord.roleId,
+        accountStatus,
+      },
+      select: {
+        userId: true,
+        fullName: true,
+        email: true,
+        phone: true,
+        accountStatus: true,
+        createdAt: true,
+        role: { select: { roleName: true } },
+      },
+    });
+
+    sendSuccess(
+      res,
+      {
+        userId: created.userId,
+        fullName: created.fullName,
+        email: created.email,
+        phone: created.phone,
+        role: created.role.roleName,
+        accountStatus: created.accountStatus,
+        createdAt: created.createdAt,
+      },
+      `${created.role.roleName.replace('_', ' ')} account created successfully`,
+      201
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin: Update user profile, role, status, or reset password
+router.patch('/users/:id', validateRequest(updateAdminUserSchema), async (req, res, next) => {
+  try {
+    const targetUserId = Number(req.params.id);
+    if (!Number.isInteger(targetUserId)) {
+      throw new AppError('Invalid user ID', 400);
+    }
+
+    const existing = await prisma.user.findUnique({
+      where: { userId: targetUserId },
+      include: { role: true },
+    });
+    if (!existing) {
+      throw new AppError('User account not found', 404);
+    }
+
+    const { fullName, phone, role, accountStatus, newPassword } = req.body as {
+      fullName?: string;
+      phone?: string | null;
+      role?: RoleName;
+      accountStatus?: AccountStatus;
+      newPassword?: string;
+    };
+
+    if (targetUserId === req.user!.userId) {
+      if (accountStatus && accountStatus !== AccountStatus.ACTIVE) {
+        throw new AppError('Administrators cannot suspend their own account', 400);
+      }
+      if (role && role !== RoleName.ADMIN) {
+        throw new AppError('Administrators cannot remove their own ADMIN role', 400);
+      }
+    }
+
+    let roleId: number | undefined;
+    if (role) {
+      const roleRecord = await prisma.role.upsert({
+        where: { roleName: role },
+        update: {},
+        create: { roleName: role },
+      });
+      roleId = roleRecord.roleId;
+    }
+
+    const passwordHash =
+      newPassword && newPassword.trim().length > 0
+        ? await bcrypt.hash(newPassword, SALT_ROUNDS)
+        : undefined;
+
+    const updated = await prisma.user.update({
+      where: { userId: targetUserId },
+      data: {
+        ...(fullName !== undefined ? { fullName: fullName.trim() } : {}),
+        ...(phone !== undefined ? { phone: phone?.trim() || null } : {}),
+        ...(roleId !== undefined ? { roleId } : {}),
+        ...(accountStatus !== undefined ? { accountStatus } : {}),
+        ...(passwordHash !== undefined ? { passwordHash } : {}),
+      },
+      select: {
+        userId: true,
+        fullName: true,
+        email: true,
+        phone: true,
+        accountStatus: true,
+        createdAt: true,
+        role: { select: { roleName: true } },
+      },
+    });
+
+    sendSuccess(
+      res,
+      {
+        userId: updated.userId,
+        fullName: updated.fullName,
+        email: updated.email,
+        phone: updated.phone,
+        role: updated.role.roleName,
+        accountStatus: updated.accountStatus,
+        createdAt: updated.createdAt,
+      },
+      `User "${updated.fullName}" updated successfully`
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin: Safely delete user account (blocks self-delete and accounts with linked bookings/listings)
+router.delete('/users/:id', async (req, res, next) => {
+  try {
+    const targetUserId = Number(req.params.id);
+    if (!Number.isInteger(targetUserId)) {
+      throw new AppError('Invalid user ID', 400);
+    }
+
+    if (targetUserId === req.user!.userId) {
+      throw new AppError('Administrators cannot delete their own account', 400);
+    }
+
+    const existing = await prisma.user.findUnique({
+      where: { userId: targetUserId },
+      include: {
+        guideProfile: {
+          include: {
+            _count: { select: { tourPackages: true, guideBookings: true } },
+          },
+        },
+        _count: {
+          select: {
+            ownedHotels: true,
+            hotelBookings: true,
+            tourBookings: true,
+            guideBookings: true,
+            reviews: true,
+          },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new AppError('User account not found', 404);
+    }
+
+    const hasLinkedRecords =
+      existing._count.ownedHotels > 0 ||
+      existing._count.hotelBookings > 0 ||
+      existing._count.tourBookings > 0 ||
+      existing._count.guideBookings > 0 ||
+      existing._count.reviews > 0 ||
+      (existing.guideProfile?._count.tourPackages ?? 0) > 0 ||
+      (existing.guideProfile?._count.guideBookings ?? 0) > 0;
+
+    if (hasLinkedRecords) {
+      throw new AppError(
+        'Cannot delete a user with existing hotels, tours, bookings, or reviews. Suspend the account instead to preserve records.',
+        409
+      );
+    }
+
+    await prisma.user.delete({ where: { userId: targetUserId } });
+    sendSuccess(res, { userId: targetUserId }, `User "${existing.fullName}" deleted successfully`);
+  } catch (error) {
+    next(error);
+  }
+});
 
 export default router;

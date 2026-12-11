@@ -588,4 +588,58 @@ describe('Ceylora Full-Stack API, RBAC & Booking Workflow Verification', () => {
     await prisma.hotel.delete({ where: { hotelId: createdHotel.hotelId } });
     await prisma.destination.delete({ where: { destinationId: createdHotel.destinationId } });
   });
+
+  it('TC-19: Admin can create, edit role/details, suspend, and safely delete users across roles (FR-12)', async () => {
+    const uniqueEmail = `qa-owner-${Date.now()}@ceylora.lk`;
+
+    // 1. Admin creates a new Hotel Owner account
+    const createRes = await apiRequest('/admin/users', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        fullName: 'QA Hotel Partner',
+        email: uniqueEmail,
+        phone: '+94 77 999 0001',
+        role: 'HOTEL_OWNER',
+        password: 'Partner123!',
+      },
+    });
+    assert.equal(createRes.status, 201);
+    const createdUser = createRes.json.data as { userId: number; role: string; fullName: string };
+    assert.equal(createdUser.role, 'HOTEL_OWNER');
+
+    // 2. Admin edits user details and switches role to GUIDE + suspends
+    const editRes = await apiRequest(`/admin/users/${createdUser.userId}`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: {
+        fullName: 'QA Local Guide Partner',
+        role: 'GUIDE',
+        accountStatus: 'SUSPENDED',
+      },
+    });
+    assert.equal(editRes.status, 200);
+    const updatedUser = editRes.json.data as { role: string; accountStatus: string; fullName: string };
+    assert.equal(updatedUser.role, 'GUIDE');
+    assert.equal(updatedUser.accountStatus, 'SUSPENDED');
+    assert.equal(updatedUser.fullName, 'QA Local Guide Partner');
+
+    // 3. Admin cannot delete an existing user who has bookings/hotels (409 Conflict)
+    const dashRes = await apiRequest('/admin/dashboard', { token: adminToken });
+    const allUsers = (dashRes.json.data as { users: { userId: number; email: string }[] }).users;
+    const ownerRow = allUsers.find((u) => u.email === 'owner@ceylora.lk');
+    assert.ok(ownerRow);
+    const blockedDel = await apiRequest(`/admin/users/${ownerRow.userId}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(blockedDel.status, 409);
+
+    // 4. Admin safely deletes the clean test user (200 OK)
+    const delRes = await apiRequest(`/admin/users/${createdUser.userId}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(delRes.status, 200);
+  });
 });

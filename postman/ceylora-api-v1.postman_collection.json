@@ -357,6 +357,44 @@
             },
             "url": "{{baseUrl}}/uploads/image"
           }
+        },
+        {
+          "name": "Admin: Create User (Customer / Hotel Owner / Guide / Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"New Hotel Partner\",\n  \"email\": \"partner@ceylora.lk\",\n  \"phone\": \"+94 77 555 1234\",\n  \"role\": \"HOTEL_OWNER\",\n  \"password\": \"Partner123!\"\n}"
+            },
+            "url": "{{baseUrl}}/admin/users"
+          }
+        },
+        {
+          "name": "Admin: Edit User Profile / Role / Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Updated Name\",\n  \"role\": \"GUIDE\",\n  \"accountStatus\": \"ACTIVE\"\n}"
+            },
+            "url": "{{baseUrl}}/admin/users/2"
+          }
+        },
+        {
+          "name": "Admin: Delete User Account",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/admin/users/5"
+          }
         }
       ]
     }

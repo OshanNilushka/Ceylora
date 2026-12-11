@@ -260,22 +260,20 @@ export class Home implements OnInit {
     this.api.get<LiveDestinationDto[]>('/destinations', { limit: 12 }).subscribe({
       next: (res) => {
         const live = res.data ?? [];
-        if (live.length > 0) {
-          this.destinations.set(
-            live.map((d) => ({
-              id: d.destinationId,
-              name: d.name,
-              district: d.district,
-              province: 'Sri Lanka',
-              category: d.category as ShowcaseDestination['category'],
-              bestTime: 'Year-round',
-              description: d.description,
-              imageUrl: this.api.resolveImageUrl(d.images[0]?.imageUrl, '/images/sigiriya.jpg'),
-              altText: d.images[0]?.altText ?? d.name,
-              highlight: d.category,
-            }))
-          );
-        }
+        this.destinations.set(
+          live.map((d) => ({
+            id: d.destinationId,
+            name: d.name,
+            district: d.district,
+            province: 'Sri Lanka',
+            category: d.category as ShowcaseDestination['category'],
+            bestTime: 'Year-round',
+            description: d.description,
+            imageUrl: this.api.resolveImageUrl(d.images[0]?.imageUrl, '/images/sigiriya.jpg'),
+            altText: d.images[0]?.altText ?? d.name,
+            highlight: d.category,
+          }))
+        );
       },
     });
 
@@ -283,34 +281,32 @@ export class Home implements OnInit {
     this.api.get<LiveHotelDto[]>('/hotels', { limit: 6 }).subscribe({
       next: (res) => {
         const live = res.data ?? [];
-        if (live.length > 0) {
-          this.featuredHotels.set(
-            live.map((h) => {
-              const lowestRoom = h.rooms[0];
-              const price = lowestRoom ? Number(lowestRoom.pricePerNight) : 32000;
-              const amenities =
-                lowestRoom && lowestRoom.facilities.length > 0
-                  ? lowestRoom.facilities
-                  : ['Approved Stay', 'Free Wi-Fi', 'Breakfast'];
-              return {
-                id: h.hotelId,
-                name: h.name,
-                location: `${h.destination.name}, ${h.destination.district}`,
-                district: h.destination.district,
-                pricePerNightLkr: price,
-                rating: 4.9,
-                reviewCount: h.rooms.length,
-                description: h.description,
-                imageUrl: this.api.resolveImageUrl(
-                  h.imageUrl || h.destination.images[0]?.imageUrl,
-                  '/images/boutique-hotel.jpg'
-                ),
-                altText: h.name,
-                amenities,
-              };
-            })
-          );
-        }
+        this.featuredHotels.set(
+          live.map((h) => {
+            const lowestRoom = h.rooms[0];
+            const price = lowestRoom ? Number(lowestRoom.pricePerNight) : 32000;
+            const amenities =
+              lowestRoom && lowestRoom.facilities.length > 0
+                ? lowestRoom.facilities
+                : ['Approved Stay', 'Free Wi-Fi', 'Breakfast'];
+            return {
+              id: h.hotelId,
+              name: h.name,
+              location: `${h.destination.name}, ${h.destination.district}`,
+              district: h.destination.district,
+              pricePerNightLkr: price,
+              rating: 4.9,
+              reviewCount: h.rooms.length,
+              description: h.description,
+              imageUrl: this.api.resolveImageUrl(
+                h.imageUrl || h.destination.images[0]?.imageUrl,
+                '/images/boutique-hotel.jpg'
+              ),
+              altText: h.name,
+              amenities,
+            };
+          })
+        );
       },
     });
 
@@ -318,40 +314,38 @@ export class Home implements OnInit {
     this.api.get<LiveTourDto[]>('/tours', { limit: 12 }).subscribe({
       next: (res) => {
         const live = res.data ?? [];
-        if (live.length > 0) {
-          this.tours.set(
-            live.map((t) => {
-              const price = Number(t.price);
-              return {
-                id: t.tourId,
-                title: t.title,
-                region: `${t.destination.name} · ${t.destination.district}`,
-                duration: t.duration,
-                departsFrom: t.meetingDetails || `${t.destination.district}, Sri Lanka`,
-                priceLkr: price,
-                priceLabel: `From LKR ${price.toLocaleString()}`,
-                rating: 4.9,
-                maxGuests: t.capacity,
-                description: t.description,
-                highlights: [
-                  `Destination: ${t.destination.name}`,
-                  `Duration: ${t.duration}`,
-                  `Verified local guide · Max ${t.capacity} guests`,
-                ],
-                imageUrl: this.api.resolveImageUrl(
-                  t.imageUrl || t.destination.images[0]?.imageUrl,
-                  '/images/sigiriya.jpg'
-                ),
-                altText: t.title,
-                keywords: [
-                  t.title.toLowerCase(),
-                  t.destination.name.toLowerCase(),
-                  t.destination.district.toLowerCase(),
-                ],
-              };
-            })
-          );
-        }
+        this.tours.set(
+          live.map((t) => {
+            const price = Number(t.price);
+            return {
+              id: t.tourId,
+              title: t.title,
+              region: `${t.destination.name} · ${t.destination.district}`,
+              duration: t.duration,
+              departsFrom: t.meetingDetails || `${t.destination.district}, Sri Lanka`,
+              priceLkr: price,
+              priceLabel: `From LKR ${price.toLocaleString()}`,
+              rating: 4.9,
+              maxGuests: t.capacity,
+              description: t.description,
+              highlights: [
+                `Destination: ${t.destination.name}`,
+                `Duration: ${t.duration}`,
+                `Verified local guide · Max ${t.capacity} guests`,
+              ],
+              imageUrl: this.api.resolveImageUrl(
+                t.imageUrl || t.destination.images[0]?.imageUrl,
+                '/images/sigiriya.jpg'
+              ),
+              altText: t.title,
+              keywords: [
+                t.title.toLowerCase(),
+                t.destination.name.toLowerCase(),
+                t.destination.district.toLowerCase(),
+              ],
+            };
+          })
+        );
       },
     });
 
@@ -359,22 +353,20 @@ export class Home implements OnInit {
     this.api.get<LiveGuideDto[]>('/guides', { limit: 4 }).subscribe({
       next: (res) => {
         const live = res.data ?? [];
-        if (live.length > 0) {
-          this.featuredGuides.set(
-            live.map((g) => ({
-              id: g.guideId,
-              name: g.user.fullName,
-              serviceArea: g.serviceArea,
-              languages: g.languages,
-              experience: g.experience,
-              dailyRateLkr: Number(g.dailyRate),
-              rating: 4.9,
-              bio: g.bio,
-              imageUrl: this.api.resolveImageUrl(g.profileImage, '/images/local-guide-tour.jpg'),
-              altText: g.user.fullName,
-            }))
-          );
-        }
+        this.featuredGuides.set(
+          live.map((g) => ({
+            id: g.guideId,
+            name: g.user.fullName,
+            serviceArea: g.serviceArea,
+            languages: g.languages,
+            experience: g.experience,
+            dailyRateLkr: Number(g.dailyRate),
+            rating: 4.9,
+            bio: g.bio,
+            imageUrl: this.api.resolveImageUrl(g.profileImage, '/images/local-guide-tour.jpg'),
+            altText: g.user.fullName,
+          }))
+        );
       },
     });
 
@@ -382,25 +374,23 @@ export class Home implements OnInit {
     this.api.get<PublicReviewDto[]>('/reviews').subscribe({
       next: (res) => {
         const live = res.data ?? [];
-        if (live.length > 0) {
-          this.reviews.set(
-            live.slice(0, 6).map((r) => ({
-              id: r.reviewId,
-              author: r.authorName,
-              country: 'Verified Ceylora Traveller',
-              serviceType:
-                r.serviceType === 'HOTEL'
-                  ? 'Hotel Stay'
-                  : r.serviceType === 'TOUR'
-                    ? 'Guided Tour'
-                    : 'Local Guide',
-              serviceName: r.serviceName,
-              rating: r.rating,
-              comment: r.comment,
-              dateLabel: new Date(r.createdAt).toLocaleDateString(),
-            }))
-          );
-        }
+        this.reviews.set(
+          live.slice(0, 6).map((r) => ({
+            id: r.reviewId,
+            author: r.authorName,
+            country: 'Verified Ceylora Traveller',
+            serviceType:
+              r.serviceType === 'HOTEL'
+                ? 'Hotel Stay'
+                : r.serviceType === 'TOUR'
+                  ? 'Guided Tour'
+                  : 'Local Guide',
+            serviceName: r.serviceName,
+            rating: r.rating,
+            comment: r.comment,
+            dateLabel: new Date(r.createdAt).toLocaleDateString(),
+          }))
+        );
       },
     });
   }
