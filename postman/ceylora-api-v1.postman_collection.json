@@ -1,0 +1,346 @@
+{
+  "info": {
+    "name": "Ceylora API v1 (Complete Collection)",
+    "description": "Full REST API collection for Ceylora – A Full-Stack Sri Lankan Travel and Tourism Booking Platform",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api/v1" },
+    { "key": "token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01. Health & System",
+      "item": [
+        {
+          "name": "API Health Check",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Authentication",
+      "item": [
+        {
+          "name": "Register Account (Customer / Hotel Owner / Guide)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nimal Perera\",\n  \"email\": \"nimal@example.com\",\n  \"phone\": \"+94 77 123 4567\",\n  \"password\": \"Password123\",\n  \"role\": \"CUSTOMER\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login (Stores JWT Token)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"tourist@ceylora.lk\",\n  \"password\": \"Tourist123!\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Get Authenticated Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/users/me"
+          }
+        },
+        {
+          "name": "Update Profile Details",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Elena Muller\",\n  \"phone\": \"+49 170 554 9021\"\n}"
+            },
+            "url": "{{baseUrl}}/users/me"
+          }
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"Tourist123!\",\n  \"newPassword\": \"NewPass123!\"\n}"
+            },
+            "url": "{{baseUrl}}/users/me/password"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Destinations",
+      "item": [
+        {
+          "name": "List & Filter Published Destinations",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/destinations?q=Ella"
+          }
+        },
+        {
+          "name": "Get Destination Details",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/destinations/1"
+          }
+        },
+        {
+          "name": "Admin: Create Destination",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Nuwara Eliya Tea Highlands\",\n  \"district\": \"Nuwara Eliya\",\n  \"category\": \"Hill Country\",\n  \"description\": \"Rolling emerald tea terraces and misty valleys in central Sri Lanka.\",\n  \"imageUrl\": \"/images/nuwara-eliya-tea.jpg\",\n  \"status\": \"PUBLISHED\"\n}"
+            },
+            "url": "{{baseUrl}}/destinations"
+          }
+        },
+        {
+          "name": "Admin: Update Destination",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"PUBLISHED\"\n}"
+            },
+            "url": "{{baseUrl}}/destinations/1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Hotels & Rooms",
+      "item": [
+        {
+          "name": "Search Approved Hotels",
+          "request": { "method": "GET", "url": "{{baseUrl}}/hotels?q=Ella" }
+        },
+        {
+          "name": "Get Approved Hotel Rooms",
+          "request": { "method": "GET", "url": "{{baseUrl}}/hotels/1/rooms" }
+        },
+        {
+          "name": "Owner: View My Hotels",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/hotels/mine"
+          }
+        },
+        {
+          "name": "Owner: Create Hotel (Pending Approval)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destinationId\": 2,\n  \"name\": \"Ella Cloud Crest Villa\",\n  \"address\": \"Waterfall Road, Ella\",\n  \"description\": \"Hillside boutique resort with panoramic mountain valley views.\"\n}"
+            },
+            "url": "{{baseUrl}}/hotels"
+          }
+        },
+        {
+          "name": "Owner: Add Room to Own Hotel",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hotelId\": 1,\n  \"roomType\": \"Panorama Tea Suite\",\n  \"capacity\": 2,\n  \"pricePerNight\": 42000,\n  \"facilities\": [\"Free Wi-Fi\", \"Breakfast\", \"Balcony\"]\n}"
+            },
+            "url": "{{baseUrl}}/rooms"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Tours & Local Guides",
+      "item": [
+        { "name": "List Approved Tours", "request": { "method": "GET", "url": "{{baseUrl}}/tours" } },
+        { "name": "List Approved Guides", "request": { "method": "GET", "url": "{{baseUrl}}/guides" } },
+        {
+          "name": "Guide: Upsert Own Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bio\": \"Experienced hill-country and heritage guide across Sri Lanka.\",\n  \"languages\": [\"English\", \"Sinhala\", \"German\"],\n  \"experience\": \"8 years · National Guide\",\n  \"serviceArea\": \"Kandy, Ella & Sigiriya\",\n  \"dailyRate\": 15000\n}"
+            },
+            "url": "{{baseUrl}}/guides/me"
+          }
+        },
+        {
+          "name": "Guide: Publish Tour Package",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destinationId\": 2,\n  \"title\": \"Ella Sunrise Ridge Hike\",\n  \"description\": \"Guided morning hike to Little Adam's Peak and Nine Arches Bridge.\",\n  \"duration\": \"Half Day\",\n  \"price\": 12500,\n  \"capacity\": 6\n}"
+            },
+            "url": "{{baseUrl}}/tours"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Bookings, Reviews & Wishlists",
+      "item": [
+        {
+          "name": "Customer: Request Hotel Booking",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomId\": 1,\n  \"checkIn\": \"2027-02-10\",\n  \"checkOut\": \"2027-02-12\",\n  \"guests\": 2\n}"
+            },
+            "url": "{{baseUrl}}/hotel-bookings"
+          }
+        },
+        {
+          "name": "Customer: View Own Booking History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/me/bookings"
+          }
+        },
+        {
+          "name": "Provider: View Received Bookings",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/provider/bookings"
+          }
+        },
+        {
+          "name": "Provider: Confirm / Reject Booking",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
+            },
+            "url": "{{baseUrl}}/provider/bookings/CEY-HTL-DEMO01"
+          }
+        },
+        {
+          "name": "Customer: Submit Review (Completed Booking)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingReference\": \"CEY-TUR-DEMO02\",\n  \"rating\": 5,\n  \"comment\": \"Unforgettable sunrise climb with an attentive local guide.\"\n}"
+            },
+            "url": "{{baseUrl}}/reviews"
+          }
+        },
+        {
+          "name": "Customer: List Wishlists",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/wishlists"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Administrator",
+      "item": [
+        {
+          "name": "Admin Dashboard Overview",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/admin/dashboard"
+          }
+        },
+        {
+          "name": "Admin: Approve / Reject Listing",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listingType\": \"HOTEL\",\n  \"status\": \"APPROVED\"\n}"
+            },
+            "url": "{{baseUrl}}/admin/listings/3/approval"
+          }
+        },
+        {
+          "name": "Admin: Moderate Review",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPROVED\"\n}"
+            },
+            "url": "{{baseUrl}}/admin/reviews/1/moderation"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+<section class="auth-page">
+  <img
+    src="/images/hero-sri-lanka.jpg"
+    alt="Golden-hour panoramic view of Sri Lankan hills and ocean"
+    class="auth-page__bg"
+  />
+  <div class="auth-page__scrim"></div>
+
+  <div class="container auth-shell">
+    <aside class="auth-visual">
+      <img
+        src="/images/sigiriya.jpg"
+        alt="Sigiriya Rock Fortress rising above misty jungle at sunrise"
+        class="auth-visual__img"
+      />
+      <div class="auth-visual__scrim"></div>
+      <div class="auth-visual__content">
+        <span class="auth-visual__tag">Join Ceylora Sri Lanka</span>
+        <h2>One Account for Every Island Experience</h2>
+        <p>
+          Whether you are planning an unforgettable Sri Lankan holiday or welcoming guests to
+          your hotel or guided tour, Ceylora brings your journey into one structured workspace.
+        </p>
+        <ul class="auth-visual__points">
+          <li>&#10003; Instant role-specific dashboard access</li>
+          <li>&#10003; Encrypted passwords &amp; protected sessions</li>
+          <li>&#10003; Zero raw payment card storage</li>
+        </ul>
+      </div>
+    </aside>
+
+    <div class="auth-card">
+      <div class="auth-card__header">
+        <p class="auth-eyebrow">Create Account</p>
+        <h1>Register on Ceylora</h1>
+        <p class="auth-subtitle">Choose your account role and fill in your details below.</p>
+      </div>
+
+      @if (errorMessage()) {
+        <div class="alert alert--error" role="alert">
+          {{ errorMessage() }}
+        </div>
+      }
+
+      <form [formGroup]="registerForm" (ngSubmit)="onSubmit()" novalidate class="auth-form">
+        <div class="role-selector" role="radiogroup" aria-label="Select account type">
+          @for (opt of roleOptions; track opt.value) {
+            <button
+              type="button"
+              class="role-card"
+              [class.role-card--active]="registerForm.controls.role.value === opt.value"
+              (click)="selectRole(opt.value)"
+            >
+              <strong>{{ opt.label }}</strong>
+              <span>{{ opt.description }}</span>
+            </button>
+          }
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="reg-name">Full Name</label>
+            <input
+              id="reg-name"
+              type="text"
+              formControlName="fullName"
+              autocomplete="name"
+              placeholder="e.g., Oshan Perera"
+              [class.invalid]="registerForm.controls.fullName.touched && registerForm.controls.fullName.invalid"
+            />
+            @if (registerForm.controls.fullName.touched && registerForm.controls.fullName.errors?.['required']) {
+              <span class="field__error">Full name is required.</span>
+            } @else if (registerForm.controls.fullName.touched && registerForm.controls.fullName.errors?.['minlength']) {
+              <span class="field__error">Enter at least 2 characters.</span>
+            }
+          </div>
+
+          <div class="field">
+            <label for="reg-phone">Phone (Optional)</label>
+            <input
+              id="reg-phone"
+              type="tel"
+              formControlName="phone"
+              autocomplete="tel"
+              placeholder="+94 77 123 4567"
+            />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-email">Email Address</label>
+          <input
+            id="reg-email"
+            type="email"
+            formControlName="email"
+            autocomplete="email"
+            placeholder="you@example.com"
+            [class.invalid]="registerForm.controls.email.touched && registerForm.controls.email.invalid"
+          />
+          @if (registerForm.controls.email.touched && registerForm.controls.email.errors?.['required']) {
+            <span class="field__error">Email address is required.</span>
+          } @else if (registerForm.controls.email.touched && registerForm.controls.email.errors?.['email']) {
+            <span class="field__error">Please enter a valid email address.</span>
+          }
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="reg-password">Password</label>
+            <div class="password-wrap">
+              <input
+                id="reg-password"
+                [type]="showPassword() ? 'text' : 'password'"
+                formControlName="password"
+                autocomplete="new-password"
+                placeholder="Min 8 chars, letters & numbers"
+                (input)="onPasswordInput($event)"
+                [class.invalid]="registerForm.controls.password.touched && registerForm.controls.password.invalid"
+              />
+              <button
+                type="button"
+                class="password-toggle"
+                (click)="showPassword.set(!showPassword())"
+              >
+                {{ showPassword() ? 'Hide' : 'Show' }}
+              </button>
+            </div>
+
+            @if (passwordStrength().score > 0) {
+              <div class="strength" [attr.data-level]="passwordStrength().score">
+                <div class="strength__bars">
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                </div>
+                <small>{{ passwordStrength().label }}</small>
+              </div>
+            }
+
+            @if (registerForm.controls.password.touched && registerForm.controls.password.errors?.['required']) {
+              <span class="field__error">Password is required.</span>
+            } @else if (registerForm.controls.password.touched && (registerForm.controls.password.errors?.['minlength'] || registerForm.controls.password.errors?.['pattern'])) {
+              <span class="field__error">Use 8+ characters with at least one letter and number.</span>
+            }
+          </div>
+
+          <div class="field">
+            <label for="reg-confirm">Confirm Password</label>
+            <input
+              id="reg-confirm"
+              [type]="showPassword() ? 'text' : 'password'"
+              formControlName="confirmPassword"
+              autocomplete="new-password"
+              placeholder="Re-enter password"
+              [class.invalid]="
+                registerForm.controls.confirmPassword.touched &&
+                (registerForm.controls.confirmPassword.invalid || registerForm.errors?.['passwordMismatch'])
+              "
+            />
+            @if (registerForm.controls.confirmPassword.touched && registerForm.errors?.['passwordMismatch']) {
+              <span class="field__error">Passwords do not match.</span>
+            }
+          </div>
+        </div>
+
+        <p class="privacy-note">
+          We collect only essential account details and securely hash your password before storage.
+        </p>
+
+        <button type="submit" class="btn btn--primary auth-submit" [disabled]="isSubmitting()">
+          {{ isSubmitting() ? 'Creating Account...' : 'Create Account →' }}
+        </button>
+      </form>
+
+      <p class="auth-switch">
+        Already have an account?
+        <a routerLink="/auth/login">Sign in here</a>
+      </p>
+    </div>
+  </div>
+</section>

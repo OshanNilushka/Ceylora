@@ -1,0 +1,367 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum RoleName {
+  CUSTOMER
+  HOTEL_OWNER
+  GUIDE
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+}
+
+enum PublishStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum ServiceType {
+  HOTEL
+  TOUR
+  GUIDE
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+// ============================================================================
+// Core Identity & Access Control
+// ============================================================================
+
+model Role {
+  roleId   Int      @id @default(autoincrement()) @map("role_id")
+  roleName RoleName @unique @map("role_name")
+  users    User[]
+
+  @@map("roles")
+}
+
+model User {
+  userId        Int           @id @default(autoincrement()) @map("user_id")
+  roleId        Int           @map("role_id")
+  fullName      String        @map("full_name") @db.VarChar(150)
+  email         String        @unique @db.VarChar(255)
+  passwordHash  String        @map("password_hash") @db.VarChar(255)
+  phone         String?       @db.VarChar(30)
+  accountStatus AccountStatus @default(ACTIVE) @map("account_status")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  role                 Role                   @relation(fields: [roleId], references: [roleId])
+  ownedHotels          Hotel[]                @relation("HotelOwner")
+  guideProfile         Guide?
+  hotelBookings        HotelBooking[]
+  tourBookings         TourBooking[]
+  guideBookings        GuideBooking[]
+  reviews              Review[]
+  wishlists            Wishlist[]
+  bookingStatusChanges BookingStatusHistory[]
+
+  @@index([roleId])
+  @@map("users")
+}
+
+// ============================================================================
+// Destinations
+// ============================================================================
+
+model Destination {
+  destinationId Int           @id @default(autoincrement()) @map("destination_id")
+  name          String        @db.VarChar(150)
+  description   String        @db.Text
+  district      String        @db.VarChar(100)
+  category      String        @db.VarChar(80)
+  latitude      Decimal?      @db.Decimal(9, 6)
+  longitude     Decimal?      @db.Decimal(9, 6)
+  status        PublishStatus @default(PENDING)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  images       DestinationImage[]
+  hotels       Hotel[]
+  tourPackages TourPackage[]
+  wishlists    Wishlist[]
+
+  @@index([district])
+  @@index([category])
+  @@index([status])
+  @@map("destinations")
+}
+
+model DestinationImage {
+  imageId       Int     @id @default(autoincrement()) @map("image_id")
+  destinationId Int     @map("destination_id")
+  imageUrl      String  @map("image_url") @db.VarChar(500)
+  altText       String? @map("alt_text") @db.VarChar(255)
+
+  destination Destination @relation(fields: [destinationId], references: [destinationId], onDelete: Cascade)
+
+  @@index([destinationId])
+  @@map("destination_images")
+}
+
+// ============================================================================
+// Hotels & Rooms
+// ============================================================================
+
+model Hotel {
+  hotelId        Int            @id @default(autoincrement()) @map("hotel_id")
+  ownerUserId    Int            @map("owner_user_id")
+  destinationId  Int            @map("destination_id")
+  name           String         @db.VarChar(150)
+  description    String         @db.Text
+  address        String         @db.VarChar(300)
+  approvalStatus ApprovalStatus @default(PENDING) @map("approval_status")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  owner       User        @relation("HotelOwner", fields: [ownerUserId], references: [userId])
+  destination Destination @relation(fields: [destinationId], references: [destinationId])
+  rooms       Room[]
+
+  @@index([ownerUserId])
+  @@index([destinationId])
+  @@index([approvalStatus])
+  @@map("hotels")
+}
+
+model Room {
+  roomId        Int      @id @default(autoincrement()) @map("room_id")
+  hotelId       Int      @map("hotel_id")
+  roomType      String   @map("room_type") @db.VarChar(100)
+  capacity      Int
+  pricePerNight Decimal  @map("price_per_night") @db.Decimal(10, 2)
+  facilities    String[] @default([])
+  activeStatus  Boolean  @default(true) @map("active_status")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  hotel    Hotel          @relation(fields: [hotelId], references: [hotelId], onDelete: Cascade)
+  bookings HotelBooking[]
+
+  @@index([hotelId])
+  @@map("rooms")
+}
+
+model HotelBooking {
+  hotelBookingId   Int           @id @default(autoincrement()) @map("hotel_booking_id")
+  bookingReference String        @unique @map("booking_reference") @db.VarChar(40)
+  customerId       Int           @map("customer_id")
+  roomId           Int           @map("room_id")
+  checkIn          DateTime      @map("check_in") @db.Date
+  checkOut         DateTime      @map("check_out") @db.Date
+  guests           Int
+  totalAmount      Decimal       @map("total_amount") @db.Decimal(10, 2)
+  status           BookingStatus @default(PENDING)
+  statusUpdatedAt  DateTime      @default(now()) @map("status_updated_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  customer User @relation(fields: [customerId], references: [userId])
+  room     Room @relation(fields: [roomId], references: [roomId])
+
+  @@index([customerId])
+  @@index([roomId, checkIn, checkOut])
+  @@index([status])
+  @@map("hotel_bookings")
+}
+
+// ============================================================================
+// Local Tour Guides & Tour Packages
+// ============================================================================
+
+model Guide {
+  guideId        Int            @id @default(autoincrement()) @map("guide_id")
+  userId         Int            @unique @map("user_id")
+  bio            String         @db.Text
+  languages      String[]       @default([])
+  experience     String         @db.VarChar(255)
+  serviceArea    String         @map("service_area") @db.VarChar(200)
+  dailyRate      Decimal        @map("daily_rate") @db.Decimal(10, 2)
+  profileImage   String?        @map("profile_image") @db.VarChar(500)
+  approvalStatus ApprovalStatus @default(PENDING) @map("approval_status")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  tourPackages  TourPackage[]
+  guideBookings GuideBooking[]
+
+  @@index([approvalStatus])
+  @@map("guides")
+}
+
+model TourPackage {
+  tourId         Int            @id @default(autoincrement()) @map("tour_id")
+  guideId        Int            @map("guide_id")
+  destinationId  Int            @map("destination_id")
+  title          String         @db.VarChar(180)
+  description    String         @db.Text
+  duration       String         @db.VarChar(80)
+  price          Decimal        @db.Decimal(10, 2)
+  capacity       Int
+  meetingDetails String?        @map("meeting_details") @db.VarChar(300)
+  status         ApprovalStatus @default(PENDING)
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  guide        Guide         @relation(fields: [guideId], references: [guideId])
+  destination  Destination   @relation(fields: [destinationId], references: [destinationId])
+  tourBookings TourBooking[]
+
+  @@index([guideId])
+  @@index([destinationId])
+  @@index([status])
+  @@map("tour_packages")
+}
+
+model GuideBooking {
+  guideBookingId   Int           @id @default(autoincrement()) @map("guide_booking_id")
+  bookingReference String        @unique @map("booking_reference") @db.VarChar(40)
+  customerId       Int           @map("customer_id")
+  guideId          Int           @map("guide_id")
+  bookingDate      DateTime      @map("booking_date") @db.Date
+  guestCount       Int           @map("guest_count")
+  quotedAmount     Decimal?      @map("quoted_amount") @db.Decimal(10, 2)
+  status           BookingStatus @default(PENDING)
+  statusUpdatedAt  DateTime      @default(now()) @map("status_updated_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  customer User  @relation(fields: [customerId], references: [userId])
+  guide    Guide @relation(fields: [guideId], references: [guideId])
+
+  @@index([customerId])
+  @@index([guideId, bookingDate])
+  @@index([status])
+  @@map("guide_bookings")
+}
+
+model TourBooking {
+  tourBookingId    Int           @id @default(autoincrement()) @map("tour_booking_id")
+  bookingReference String        @unique @map("booking_reference") @db.VarChar(40)
+  customerId       Int           @map("customer_id")
+  tourId           Int           @map("tour_id")
+  tourDate         DateTime      @map("tour_date") @db.Date
+  guestCount       Int           @map("guest_count")
+  totalAmount      Decimal       @map("total_amount") @db.Decimal(10, 2)
+  status           BookingStatus @default(PENDING)
+  statusUpdatedAt  DateTime      @default(now()) @map("status_updated_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  customer User        @relation(fields: [customerId], references: [userId])
+  tour     TourPackage @relation(fields: [tourId], references: [tourId])
+
+  @@index([customerId])
+  @@index([tourId, tourDate])
+  @@index([status])
+  @@map("tour_bookings")
+}
+
+// FR-13: Booking status change audit log
+model BookingStatusHistory {
+  historyId        Int            @id @default(autoincrement()) @map("history_id")
+  bookingReference String         @map("booking_reference") @db.VarChar(40)
+  serviceType      ServiceType    @map("service_type")
+  previousStatus   BookingStatus? @map("previous_status")
+  newStatus        BookingStatus  @map("new_status")
+  changedByUserId  Int?           @map("changed_by_user_id")
+  note             String?        @db.VarChar(300)
+  changedAt        DateTime       @default(now()) @map("changed_at")
+
+  changedBy User? @relation(fields: [changedByUserId], references: [userId])
+
+  @@index([bookingReference])
+  @@map("booking_status_history")
+}
+
+// ============================================================================
+// Reviews, Wishlists & Future Payment Gateway References
+// ============================================================================
+
+model Review {
+  reviewId         Int              @id @default(autoincrement()) @map("review_id")
+  customerId       Int              @map("customer_id")
+  serviceType      ServiceType      @map("service_type")
+  serviceId        Int              @map("service_id")
+  bookingReference String           @unique @map("booking_reference") @db.VarChar(40)
+  rating           Int
+  comment          String           @db.Text
+  moderationStatus ModerationStatus @default(PENDING) @map("moderation_status")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  customer User @relation(fields: [customerId], references: [userId])
+
+  @@index([serviceType, serviceId])
+  @@index([moderationStatus])
+  @@map("reviews")
+}
+
+model Wishlist {
+  wishlistId    Int      @id @default(autoincrement()) @map("wishlist_id")
+  customerId    Int      @map("customer_id")
+  destinationId Int      @map("destination_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  customer    User        @relation(fields: [customerId], references: [userId], onDelete: Cascade)
+  destination Destination @relation(fields: [destinationId], references: [destinationId], onDelete: Cascade)
+
+  @@unique([customerId, destinationId])
+  @@map("wishlists")
+}
+
+// Stores external gateway references & statuses only – NEVER raw card details
+model Payment {
+  paymentId         Int           @id @default(autoincrement()) @map("payment_id")
+  bookingReference  String        @map("booking_reference") @db.VarChar(40)
+  providerReference String?       @unique @map("provider_reference") @db.VarChar(120)
+  amount            Decimal       @db.Decimal(10, 2)
+  currency          String        @default("LKR") @db.VarChar(10)
+  paymentStatus     PaymentStatus @default(PENDING) @map("payment_status")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  @@index([bookingReference])
+  @@map("payments")
+}

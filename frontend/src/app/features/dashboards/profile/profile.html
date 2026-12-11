@@ -1,0 +1,335 @@
+<section id="profile" class="profile-wrap">
+  <!-- Scenic Cover Banner + Overlapping Identity Card -->
+  <div class="profile-hero">
+    <div class="profile-cover">
+      <img [src]="selectedCover()" alt="Personalised Sri Lankan profile backdrop" class="profile-cover__img" />
+      <div class="profile-cover__scrim"></div>
+      <div class="profile-cover__picker" aria-label="Change cover photo">
+        @for (theme of coverThemes; track theme.id) {
+          <button
+            type="button"
+            class="cover-dot"
+            [class.cover-dot--active]="selectedCover() === theme.imageUrl"
+            (click)="selectCover(theme.imageUrl)"
+            [title]="theme.label"
+          >
+            <img [src]="theme.imageUrl" [alt]="theme.label" />
+          </button>
+        }
+      </div>
+    </div>
+
+    @if (auth.currentUser(); as user) {
+      <div class="profile-identity">
+        <div class="profile-identity__left">
+          <div class="profile-avatar">
+            <span>{{ initials() }}</span>
+          </div>
+          <div>
+            <div class="profile-name-row">
+              <h1>{{ user.fullName }}</h1>
+              <app-status-badge [status]="user.accountStatus" />
+            </div>
+            <p class="profile-meta">
+              {{ user.email }} · <strong>{{ user.role.replace('_', ' ') }}</strong>
+              @if (memberSince(); as since) {
+                · Member since {{ since | date: 'MMM y' }}
+              }
+            </p>
+          </div>
+        </div>
+
+        <div class="profile-completeness">
+          <div class="profile-completeness__head">
+            <span>Profile Completeness</span>
+            <strong>{{ completeness() }}%</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" [style.width.%]="completeness()"></div>
+          </div>
+          <small>
+            {{ completeness() === 100 ? 'Your Ceylora profile is fully verified & complete!' : 'Add your phone number to reach 100%.' }}
+          </small>
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Live Account Activity Counters -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <span>Total Bookings</span>
+      <strong>{{ stats().totalBookings }}</strong>
+      <small>Hotels, tours &amp; guides</small>
+    </div>
+    <div class="kpi-card">
+      <span>Saved Wishlists</span>
+      <strong>{{ stats().wishlistCount }}</strong>
+      <small>Sri Lankan destinations</small>
+    </div>
+    <div class="kpi-card">
+      <span>Verified Reviews</span>
+      <strong>{{ stats().reviewCount }}</strong>
+      <small>Published &amp; pending</small>
+    </div>
+    <div class="kpi-card">
+      <span>Account Security</span>
+      <strong>Protected</strong>
+      <small>JWT + bcrypt RBAC</small>
+    </div>
+  </div>
+
+  @if (successMessage()) {
+    <div class="dash-toast" role="status">{{ successMessage() }}</div>
+  }
+  @if (errorMessage()) {
+    <div class="profile-error" role="alert">{{ errorMessage() }}</div>
+  }
+
+  <!-- 3-Tab Editorial Profile Workspace -->
+  <div class="dash-panel">
+    <div class="dash-panel__head">
+      <div class="dash-tabs" role="tablist" aria-label="Profile sections">
+        <button
+          type="button"
+          role="tab"
+          [class.active]="activeTab() === 'details'"
+          (click)="activeTab.set('details')"
+        >
+          Personal Details
+        </button>
+        <button
+          type="button"
+          role="tab"
+          [class.active]="activeTab() === 'security'"
+          (click)="activeTab.set('security')"
+        >
+          Security &amp; Password
+        </button>
+        <button
+          type="button"
+          role="tab"
+          [class.active]="activeTab() === 'preferences'"
+          (click)="activeTab.set('preferences')"
+        >
+          Travel Preferences
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 1: PERSONAL DETAILS -->
+    @if (activeTab() === 'details') {
+      <div class="profile-grid">
+        <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="profile-form" novalidate>
+          <h3>Edit Contact Information</h3>
+
+          <div class="pfield">
+            <label for="prof-name">Full Name</label>
+            <input
+              id="prof-name"
+              type="text"
+              formControlName="fullName"
+              placeholder="Your full name"
+            />
+            @if (profileForm.controls.fullName.touched && profileForm.controls.fullName.invalid) {
+              <span class="pfield__err">Please enter at least 2 characters.</span>
+            }
+          </div>
+
+          <div class="pfield">
+            <label for="prof-phone">Phone Number (Sri Lankan or International)</label>
+            <input
+              id="prof-phone"
+              type="tel"
+              formControlName="phone"
+              placeholder="+94 77 123 4567"
+            />
+          </div>
+
+          <div class="pfield">
+            <label for="prof-email">Verified Email Address (Read-Only)</label>
+            <input
+              id="prof-email"
+              type="email"
+              [value]="auth.currentUser()?.email || ''"
+              disabled
+            />
+          </div>
+
+          <button type="submit" class="btn btn--primary" [disabled]="isSavingProfile()">
+            {{ isSavingProfile() ? 'Saving Changes...' : 'Save Profile Changes' }}
+          </button>
+        </form>
+
+        <div class="profile-sidecard">
+          <h3>Choose Your Sri Lanka Cover Theme</h3>
+          <p>Personalise your profile banner with your favourite island scenery.</p>
+          <div class="theme-grid">
+            @for (theme of coverThemes; track theme.id) {
+              <button
+                type="button"
+                class="theme-tile"
+                [class.theme-tile--active]="selectedCover() === theme.imageUrl"
+                (click)="selectCover(theme.imageUrl)"
+              >
+                <img [src]="theme.imageUrl" [alt]="theme.label" />
+                <span>{{ theme.label }}</span>
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- TAB 2: SECURITY & PASSWORD -->
+    @if (activeTab() === 'security') {
+      <div class="profile-grid">
+        <form [formGroup]="passwordForm" (ngSubmit)="changePassword()" class="profile-form" novalidate>
+          <h3>Change Account Password</h3>
+
+          <div class="pfield">
+            <label for="sec-current">Current Password</label>
+            <input
+              id="sec-current"
+              [type]="showPasswords() ? 'text' : 'password'"
+              formControlName="currentPassword"
+              placeholder="Enter current password"
+            />
+          </div>
+
+          <div class="pfield">
+            <label for="sec-new">New Password</label>
+            <input
+              id="sec-new"
+              [type]="showPasswords() ? 'text' : 'password'"
+              formControlName="newPassword"
+              placeholder="Min 8 chars with letters & numbers"
+              (input)="newPasswordValue.set($any($event.target).value)"
+            />
+            @if (passwordStrength().score > 0) {
+              <div class="pstrength" [attr.data-level]="passwordStrength().score">
+                <div class="pstrength__bars">
+                  <span></span><span></span><span></span>
+                </div>
+                <small>{{ passwordStrength().label }}</small>
+              </div>
+            }
+          </div>
+
+          <div class="pfield">
+            <label for="sec-confirm">Confirm New Password</label>
+            <input
+              id="sec-confirm"
+              [type]="showPasswords() ? 'text' : 'password'"
+              formControlName="confirmPassword"
+              placeholder="Re-enter new password"
+            />
+            @if (passwordForm.controls.confirmPassword.touched && passwordForm.errors?.['mismatch']) {
+              <span class="pfield__err">Passwords do not match.</span>
+            }
+          </div>
+
+          <label class="checkbox-row">
+            <input
+              type="checkbox"
+              [checked]="showPasswords()"
+              (change)="showPasswords.set($any($event.target).checked)"
+            />
+            <span>Show passwords while typing</span>
+          </label>
+
+          <button type="submit" class="btn btn--primary" [disabled]="isSavingPassword()">
+            {{ isSavingPassword() ? 'Updating Password...' : 'Update Password' }}
+          </button>
+        </form>
+
+        <div class="profile-sidecard">
+          <h3>Account Protection Overview</h3>
+          <ul class="security-list">
+            <li>
+              <strong>Password Encryption</strong>
+              <span>Stored securely with bcrypt salted hashing — never plaintext.</span>
+            </li>
+            <li>
+              <strong>Role-Based Access Control</strong>
+              <span>Signed in with {{ auth.currentRole()?.replace('_', ' ') }} permissions enforced on the server.</span>
+            </li>
+            <li>
+              <strong>Booking Privacy</strong>
+              <span>Only you and the relevant verified provider can view your booking records.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    }
+
+    <!-- TAB 3: TRAVEL PREFERENCES -->
+    @if (activeTab() === 'preferences') {
+      <div class="profile-grid">
+        <div class="profile-form">
+          <h3>Sri Lanka Travel Interests</h3>
+          <p class="muted-text">Select your favourite experiences to tailor your Ceylora recommendations.</p>
+
+          <div class="interest-chips">
+            @for (interest of travelInterestOptions; track interest) {
+              <button
+                type="button"
+                class="interest-chip"
+                [class.interest-chip--active]="selectedInterests().includes(interest)"
+                (click)="toggleInterest(interest)"
+              >
+                {{ selectedInterests().includes(interest) ? '✓ ' : '+ ' }}{{ interest }}
+              </button>
+            }
+          </div>
+
+          <h3 style="margin-top: 1.4rem">Display Currency</h3>
+          <div class="dash-btn-row">
+            <button
+              type="button"
+              class="dash-btn"
+              [class.dash-btn--approve]="preferredCurrency() === 'LKR'"
+              (click)="setCurrency('LKR')"
+            >
+              Sri Lankan Rupee (LKR)
+            </button>
+            <button
+              type="button"
+              class="dash-btn"
+              [class.dash-btn--approve]="preferredCurrency() === 'USD'"
+              (click)="setCurrency('USD')"
+            >
+              US Dollar (USD)
+            </button>
+          </div>
+        </div>
+
+        <div class="profile-sidecard">
+          <h3>Notification Settings</h3>
+          <div class="toggle-stack">
+            <label class="checkbox-row">
+              <input
+                type="checkbox"
+                [checked]="notifyBookings()"
+                (change)="notifyBookings.set($any($event.target).checked)"
+              />
+              <span>Notify me when a hotel or guide confirms/updates my booking</span>
+            </label>
+            <label class="checkbox-row">
+              <input
+                type="checkbox"
+                [checked]="notifyGuides()"
+                (change)="notifyGuides.set($any($event.target).checked)"
+              />
+              <span>Receive seasonal Sri Lanka destination tips &amp; curated tours</span>
+            </label>
+          </div>
+
+          <button type="button" class="btn btn--primary" style="margin-top: 1.25rem" (click)="savePreferences()">
+            Save Preferences
+          </button>
+        </div>
+      </div>
+    }
+  </div>
+</section>

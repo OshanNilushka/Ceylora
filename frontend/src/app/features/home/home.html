@@ -1,0 +1,513 @@
+<!-- 1. IMMERSIVE FULL-VIEWPORT EDITORIAL HERO -->
+<section class="hero">
+  <img
+    src="/images/aerial-sri-lanka-coast.jpg"
+    alt="Top-down aerial view of Sri Lankan tropical beach lined with wooden fishing boats and turquoise waves"
+    class="hero__bg"
+  />
+  <div class="hero__scrim"></div>
+
+  <div class="container hero__layout">
+    <div class="hero__main">
+      <p class="hero__kicker">Ceylora · Official Discovery &amp; Booking Prototype</p>
+      <h1>Welcome to Sri Lanka</h1>
+      <p class="hero__lead">
+        Endless beaches, timeless ruins, welcoming people, wild elephants, rolling surf,
+        scenic trains, famous Ceylon tea and flavorful food make Sri Lanka irresistible.
+      </p>
+
+      <div class="hero__cta-row">
+        <a routerLink="/destinations" class="btn btn--white-pill hero__explore">
+          <span>Explore</span>
+          <span class="hero__arrow" aria-hidden="true">&rarr;</span>
+        </a>
+
+        <a href="#planner" class="hero__secondary-cta">Plan a Trip</a>
+
+        <div class="hero__socials hero__socials--mobile" aria-label="Social media links">
+          <a href="#featured" aria-label="LinkedIn">in</a>
+          <a href="#featured" aria-label="Instagram">ig</a>
+          <a href="#featured" aria-label="YouTube">yt</a>
+          <a href="#featured" aria-label="Facebook">f</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero__bottom">
+      <div class="hero__socials-desktop">
+        <div class="hero__socials" aria-label="Social media links">
+          <a href="#featured" aria-label="LinkedIn">in</a>
+          <a href="#featured" aria-label="Instagram">ig</a>
+          <a href="#featured" aria-label="YouTube">yt</a>
+          <a href="#featured" aria-label="Facebook">f</a>
+        </div>
+        <span class="hero__rule" aria-hidden="true"></span>
+      </div>
+
+      <!-- Interactive Frosted-Glass Tour Finder -->
+      <div class="finder">
+        <div class="finder__cards">
+          @for (tour of matchingTours(); track tour.id) {
+            <a
+              href="#"
+              class="glass-card"
+              (click)="openTourPreview(tour, $event)"
+              aria-label="Preview {{ tour.title }}"
+            >
+              <div class="glass-card__thumb">
+                <img [src]="tour.imageUrl" [alt]="tour.altText" />
+                <span class="glass-card__price">From {{ formatPrice(tour.priceLkr) }}</span>
+              </div>
+              <div class="glass-card__info">
+                <h3>{{ tour.title }}</h3>
+                <p>Duration: {{ tour.duration }}</p>
+                <p>Departs: {{ tour.departsFrom }}</p>
+              </div>
+            </a>
+          } @empty {
+            <div class="glass-card glass-card--empty">
+              <p>No tours matched "{{ heroQuery() }}". Try Sigiriya, Ella, Yala, or Galle.</p>
+            </div>
+          }
+        </div>
+
+        <form class="finder__search" (submit)="onHeroSearchSubmit($event)">
+          <div class="finder__input-wrap">
+            <input
+              type="text"
+              [value]="heroQuery()"
+              (input)="onHeroSearchInput($event)"
+              placeholder="Search Sigiriya, Ella, Yala, Galle..."
+              aria-label="Search Sri Lankan tours and destinations"
+            />
+            @if (heroQuery()) {
+              <button
+                type="button"
+                class="finder__icon-btn"
+                aria-label="Clear search"
+                (click)="heroQuery.set('')"
+              >
+                &times;
+              </button>
+            } @else {
+              <span class="finder__icon" aria-hidden="true">&#8981;</span>
+            }
+          </div>
+          <button type="submit" class="finder__submit">Search</button>
+        </form>
+
+        <div class="finder__chips" aria-label="Popular destination searches">
+          @for (tag of heroQuickTags; track tag) {
+            <button
+              type="button"
+              class="chip"
+              [class.chip--active]="heroQuery().toLowerCase() === tag.toLowerCase()"
+              (click)="selectQuickTag(tag)"
+            >
+              {{ tag }}
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <a href="#planner" class="hero__scroll-cue" aria-label="Scroll to trip planner">
+    <span>Scroll</span>
+    <span class="hero__scroll-line"></span>
+  </a>
+</section>
+
+<!-- 2. FLOATING MULTI-SERVICE TRIP PLANNER BAR -->
+<section id="planner" class="planner-wrap">
+  <div class="container">
+    <div class="planner-card">
+      <div class="planner-card__top">
+        <div class="planner-tabs" role="tablist" aria-label="Select travel service">
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="activePlannerTab() === 'hotels'"
+            [class.active]="activePlannerTab() === 'hotels'"
+            (click)="activePlannerTab.set('hotels')"
+          >
+            Hotels &amp; Stays
+          </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="activePlannerTab() === 'tours'"
+            [class.active]="activePlannerTab() === 'tours'"
+            (click)="activePlannerTab.set('tours')"
+          >
+            Tour Packages
+          </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="activePlannerTab() === 'guides'"
+            [class.active]="activePlannerTab() === 'guides'"
+            (click)="activePlannerTab.set('guides')"
+          >
+            Local Guides
+          </button>
+        </div>
+
+        <div class="currency-toggle" role="group" aria-label="Display currency">
+          <button
+            type="button"
+            [class.active]="currency() === 'LKR'"
+            (click)="currency.set('LKR')"
+          >
+            LKR
+          </button>
+          <button
+            type="button"
+            [class.active]="currency() === 'USD'"
+            (click)="currency.set('USD')"
+          >
+            USD
+          </button>
+        </div>
+      </div>
+
+      <form class="planner-form" (submit)="submitPlanner($event)">
+        <label class="planner-field">
+          <span>Destination / District</span>
+          <select [value]="plannerDestination()" (change)="onPlannerDestinationChange($event)">
+            <option value="All Sri Lanka">All Sri Lanka (25 Districts)</option>
+            <option value="Sigiriya">Sigiriya · Matale</option>
+            <option value="Ella">Ella · Badulla</option>
+            <option value="Mirissa">Mirissa · Matara</option>
+            <option value="Yala">Yala · Hambantota</option>
+            <option value="Galle">Galle Dutch Fort · Galle</option>
+          </select>
+        </label>
+
+        <label class="planner-field">
+          <span>Preferred Date</span>
+          <input
+            type="date"
+            [value]="plannerDate()"
+            (input)="onPlannerDateChange($event)"
+            aria-label="Preferred travel date"
+          />
+        </label>
+
+        <div class="planner-field">
+          <span>Travellers</span>
+          <div class="guest-stepper">
+            <button type="button" (click)="adjustGuests(-1)" aria-label="Decrease travellers">&minus;</button>
+            <strong>{{ plannerGuests() }} {{ plannerGuests() === 1 ? 'Guest' : 'Guests' }}</strong>
+            <button type="button" (click)="adjustGuests(1)" aria-label="Increase travellers">+</button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn--primary planner-submit">
+          Find {{ activePlannerTab() === 'hotels' ? 'Stays' : activePlannerTab() === 'tours' ? 'Tours' : 'Guides' }}
+          &rarr;
+        </button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- 3. INTERACTIVE BENTO DESTINATION EXPLORER WITH WISHLIST -->
+<section id="featured" class="container section">
+  <div class="section__header">
+    <div>
+      <p class="section__eyebrow">Discover the Island</p>
+      <h2>Explore Sri Lanka by Experience</h2>
+    </div>
+    <div class="section__tools">
+      <span class="wishlist-pill" title="Saved destinations">
+        &#9829; {{ wishlistCount() }} Saved
+      </span>
+      <a routerLink="/destinations" class="section__link">Full directory &rarr;</a>
+    </div>
+  </div>
+
+  <div class="filter-bar" role="group" aria-label="Filter destinations by category">
+    @for (cat of destinationCategories; track cat) {
+      <button
+        type="button"
+        class="filter-pill"
+        [class.filter-pill--active]="selectedCategory() === cat"
+        (click)="selectedCategory.set(cat)"
+      >
+        {{ cat }}
+      </button>
+    }
+  </div>
+
+  <div class="bento-grid">
+    @for (dest of filteredDestinations(); track dest.id; let i = $index) {
+      <article class="bento-card" [class.bento-card--featured]="i === 0 && selectedCategory() === 'All'">
+        <img [src]="dest.imageUrl" [alt]="dest.altText" loading="lazy" class="bento-card__img" />
+        <div class="bento-card__scrim"></div>
+
+        <div class="bento-card__top">
+          <span class="bento-card__badge">{{ dest.category }}</span>
+          <button
+            type="button"
+            class="wishlist-btn"
+            [class.wishlist-btn--saved]="isWishlisted(dest.id)"
+            (click)="toggleWishlist(dest.id)"
+            [attr.aria-label]="isWishlisted(dest.id) ? 'Remove from wishlist' : 'Save to wishlist'"
+          >
+            {{ isWishlisted(dest.id) ? '♥' : '♡' }}
+          </button>
+        </div>
+
+        <div class="bento-card__body">
+          <p class="bento-card__meta">
+            {{ dest.district }} District · Best: {{ dest.bestTime }}
+          </p>
+          <h3>
+            <a [routerLink]="['/destinations', dest.id]" style="color: #ffffff; text-decoration: none">
+              {{ dest.name }}
+            </a>
+          </h3>
+          <p class="bento-card__desc">{{ dest.description }}</p>
+        </div>
+      </article>
+    }
+  </div>
+</section>
+
+<!-- 4. HOW CEYLORA WORKS (CENTRALISED REQUEST WORKFLOW) -->
+<section class="workflow-band">
+  <div class="container">
+    <div class="section__header section__header--light">
+      <div>
+        <p class="section__eyebrow section__eyebrow--gold">Transparent &amp; Verified</p>
+        <h2>How Ceylora Organises Your Sri Lanka Trip</h2>
+      </div>
+      <div class="trust-metrics">
+        <div><strong>25</strong><span>Districts</span></div>
+        <div><strong>100%</strong><span>Admin-Reviewed Listings</span></div>
+        <div><strong>Zero</strong><span>Double Bookings</span></div>
+      </div>
+    </div>
+
+    <div class="workflow-grid">
+      <div class="workflow-step">
+        <span class="workflow-step__num">01</span>
+        <h3>Discover &amp; Compare</h3>
+        <p>Filter destinations, approved hotels, tour packages, and local guide profiles in one clean interface.</p>
+      </div>
+      <div class="workflow-step">
+        <span class="workflow-step__num">02</span>
+        <h3>Request Availability</h3>
+        <p>Submit dates and guest counts for rooms, guided tours, or personal local guides with a booking reference.</p>
+      </div>
+      <div class="workflow-step">
+        <span class="workflow-step__num">03</span>
+        <h3>Verified Confirmation</h3>
+        <p>Server-side conflict checks prevent overlapping confirmed room bookings while providers update status live.</p>
+      </div>
+      <div class="workflow-step">
+        <span class="workflow-step__num">04</span>
+        <h3>Travel &amp; Review</h3>
+        <p>Track all bookings in your customer dashboard and publish moderated reviews after completed experiences.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. FEATURED BOUTIQUE STAYS (WITH LIVE CURRENCY) -->
+<section class="container section">
+  <div class="section__header">
+    <div>
+      <p class="section__eyebrow">Approved Accommodation</p>
+      <h2>Handpicked Sri Lankan Hotels &amp; Eco-Resorts</h2>
+    </div>
+    <a routerLink="/hotels" class="section__link">Explore all hotels &rarr;</a>
+  </div>
+
+  <div class="hotel-grid">
+    @for (hotel of featuredHotels; track hotel.id) {
+      <article class="photo-card">
+        <div class="photo-card__media">
+          <img [src]="hotel.imageUrl" [alt]="hotel.altText" loading="lazy" />
+          <span class="photo-card__tag">&#9733; {{ hotel.rating }} ({{ hotel.reviewCount }})</span>
+        </div>
+        <div class="photo-card__body">
+          <p class="photo-card__meta">{{ hotel.location }}</p>
+          <h3>{{ hotel.name }}</h3>
+          <p class="photo-card__desc">{{ hotel.description }}</p>
+
+          <div class="tag-list">
+            @for (amenity of hotel.amenities.slice(0, 3); track amenity) {
+              <span>{{ amenity }}</span>
+            }
+          </div>
+
+          <div class="photo-card__footer">
+            <strong>{{ formatPrice(hotel.pricePerNightLkr) }} <span>/ night</span></strong>
+            <a routerLink="/hotels" class="btn btn--ghost">View Rooms</a>
+          </div>
+        </div>
+      </article>
+    }
+  </div>
+</section>
+
+<!-- 6. CURATED EXPERIENCES & VERIFIED LOCAL GUIDES -->
+<section class="section section--tinted">
+  <div class="container">
+    <div class="section__header">
+      <div>
+        <p class="section__eyebrow">Local Expertise</p>
+        <h2>Travel With Verified Sri Lankan Guides</h2>
+      </div>
+      <a routerLink="/guides" class="section__link">Meet all local guides &rarr;</a>
+    </div>
+
+    <div class="guides-grid">
+      @for (guide of featuredGuides; track guide.id) {
+        <article class="guide-spotlight">
+          <img [src]="guide.imageUrl" [alt]="guide.altText" loading="lazy" />
+          <div class="guide-spotlight__body">
+            <span class="guide-spotlight__badge">&#9733; {{ guide.rating }} · {{ guide.experience }}</span>
+            <h3>{{ guide.name }}</h3>
+            <p class="guide-spotlight__area">{{ guide.serviceArea }}</p>
+            <p class="guide-spotlight__bio">{{ guide.bio }}</p>
+            <div class="tag-list">
+              @for (lang of guide.languages; track lang) {
+                <span>{{ lang }}</span>
+              }
+            </div>
+            <div class="guide-spotlight__footer">
+              <strong>{{ formatPrice(guide.dailyRateLkr) }} <span>/ day</span></strong>
+              <a routerLink="/guides" class="btn btn--primary">View Profile</a>
+            </div>
+          </div>
+        </article>
+      }
+    </div>
+  </div>
+</section>
+
+<!-- 7. VERIFIED TRAVELLER REVIEWS -->
+<section class="container section">
+  <div class="section__header">
+    <div>
+      <p class="section__eyebrow">Community Trust</p>
+      <h2>Verified Traveller Reviews</h2>
+    </div>
+  </div>
+
+  <div class="reviews-grid">
+    @for (review of reviews; track review.id) {
+      <article class="review-card">
+        <div class="review-card__top">
+          <span class="review-card__stars" aria-label="5 out of 5 stars">&#9733;&#9733;&#9733;&#9733;&#9733;</span>
+          <span class="review-card__badge">{{ review.serviceType }}</span>
+        </div>
+        <p class="review-card__quote">"{{ review.comment }}"</p>
+        <div class="review-card__footer">
+          <div>
+            <strong>{{ review.author }}</strong>
+            <span>{{ review.country }}</span>
+          </div>
+          <small>{{ review.serviceName }}</small>
+        </div>
+      </article>
+    }
+  </div>
+</section>
+
+<!-- 8. SERVICE PROVIDER PARTNER BANNER -->
+<section class="container section section--compact">
+  <div class="partner-banner">
+    <img
+      src="/images/boutique-hotel.jpg"
+      alt="Sri Lankan boutique hotel and lush tea hills"
+      loading="lazy"
+      class="partner-banner__bg"
+    />
+    <div class="partner-banner__scrim"></div>
+    <div class="partner-banner__content">
+      <p class="section__eyebrow section__eyebrow--gold">For Sri Lankan Hospitality Providers</p>
+      <h2>Own a Hotel or Guide Travellers Across Sri Lanka?</h2>
+      <p>
+        Publish your rooms, showcase local tour packages, and manage booking requests cleanly from
+        your dedicated Hotel Owner or Local Tour Guide dashboard.
+      </p>
+      <div class="partner-banner__actions">
+        <a routerLink="/auth/register" class="btn btn--white-pill">Register as a Provider &rarr;</a>
+        <a routerLink="/about" class="btn btn--outline">Learn More</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- QUICK TOUR PREVIEW & BOOKING ESTIMATOR MODAL -->
+@if (previewTour(); as tour) {
+  <div class="modal-backdrop" (click)="closeTourPreview()">
+    <div
+      class="modal-card"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-label]="tour.title"
+      (click)="$event.stopPropagation()"
+    >
+      <button
+        type="button"
+        class="modal-close"
+        aria-label="Close preview"
+        (click)="closeTourPreview()"
+      >
+        &times;
+      </button>
+
+      <div class="modal-card__media">
+        <img [src]="tour.imageUrl" [alt]="tour.altText" />
+        <span class="modal-card__rating">&#9733; {{ tour.rating }} · {{ tour.duration }}</span>
+      </div>
+
+      <div class="modal-card__body">
+        <p class="photo-card__meta">{{ tour.region }} · Departs: {{ tour.departsFrom }}</p>
+        <h2>{{ tour.title }}</h2>
+        <p class="modal-card__desc">{{ tour.description }}</p>
+
+        <ul class="modal-highlights">
+          @for (item of tour.highlights; track item) {
+            <li>&#10003; {{ item }}</li>
+          }
+        </ul>
+
+        <div class="modal-estimator">
+          <div>
+            <span>Travellers (max {{ tour.maxGuests }})</span>
+            <div class="guest-stepper guest-stepper--compact">
+              <button type="button" (click)="adjustModalGuests(-1)">&minus;</button>
+              <strong>{{ modalGuests() }}</strong>
+              <button type="button" (click)="adjustModalGuests(1)">+</button>
+            </div>
+          </div>
+          <div class="modal-estimator__total">
+            <span>Estimated Quote</span>
+            <strong>{{ formatPrice(modalEstimatedTotal()) }}</strong>
+          </div>
+        </div>
+
+        @if (requestSubmitted()) {
+          <div class="modal-confirmation">
+            Booking estimate ready! Sign in as a Customer to submit a live booking request with status tracking.
+          </div>
+        }
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn--primary" (click)="submitDemoEstimate()">
+            Estimate Request
+          </button>
+          <a routerLink="/tours" class="btn btn--ghost" (click)="closeTourPreview()">
+            View All Tours
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+}
