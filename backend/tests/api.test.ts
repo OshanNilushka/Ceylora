@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/config/prisma.js';
+import { UPLOADS_DIR } from '../src/modules/uploads/uploads.routes.js';
 
 let server: Server;
 let baseUrl: string;
@@ -13,6 +16,8 @@ let guideToken = '';
 let adminToken = '';
 
 const createdBookingRefs: string[] = [];
+const createdTourBookingRefs: string[] = [];
+const createdGuideBookingRefs: string[] = [];
 const createdDestinationIds: number[] = [];
 
 async function apiRequest(
@@ -33,6 +38,7 @@ async function apiRequest(
     success: boolean;
     message: string;
     data?: unknown;
+    meta?: { page: number; limit: number; total: number; totalPages: number; hasNext: boolean; hasPrev: boolean };
     details?: unknown;
   };
   return { status: res.status, json };
@@ -74,12 +80,25 @@ before(async () => {
 
 after(async () => {
   // Clean up any records created during automated test run
-  if (createdBookingRefs.length > 0) {
+  const allRefs = [...createdBookingRefs, ...createdTourBookingRefs, ...createdGuideBookingRefs];
+  if (allRefs.length > 0) {
     await prisma.bookingStatusHistory.deleteMany({
-      where: { bookingReference: { in: createdBookingRefs } },
+      where: { bookingReference: { in: allRefs } },
     });
+  }
+  if (createdBookingRefs.length > 0) {
     await prisma.hotelBooking.deleteMany({
       where: { bookingReference: { in: createdBookingRefs } },
+    });
+  }
+  if (createdTourBookingRefs.length > 0) {
+    await prisma.tourBooking.deleteMany({
+      where: { bookingReference: { in: createdTourBookingRefs } },
+    });
+  }
+  if (createdGuideBookingRefs.length > 0) {
+    await prisma.guideBooking.deleteMany({
+      where: { bookingReference: { in: createdGuideBookingRefs } },
     });
   }
 
@@ -258,5 +277,315 @@ describe('Ceylora Full-Stack API, RBAC & Booking Workflow Verification', () => {
       token: adminToken,
     });
     assert.equal(delRes.status, 200);
+  });
+
+  it('TC-11: Public GET /reviews returns approved reviews enriched with serviceName and supports serviceType filter (FR-11)', async () => {
+    const allRes = await apiRequest('/reviews');
+    assert.equal(allRes.status, 200);
+    const reviews = allRes.json.data as {
+      serviceType: string;
+      serviceName: string;
+      authorName: string;
+      rating: number;
+    }[];
+    assert.ok(reviews.length >= 1, 'Expected at least 1 approved seeded review');
+    assert.ok(reviews[0].serviceName.length > 0);
+    assert.ok(reviews[0].authorName.length > 0);
+
+    const hotelOnly = await apiRequest('/reviews?serviceType=HOTEL');
+    assert.equal(hotelOnly.status, 200);
+    const hotelRevs = hotelOnly.json.data as { serviceType: string }[];
+    assert.ok(hotelRevs.length >= 1);
+    for (const r of hotelRevs) {
+      assert.equal(r.serviceType, 'HOTEL');
+    }
+  });
+
+  it('TC-12: Tour bookings enforce cumulative seat capacity across confirmed bookings on the same date (409 Conflict)', async () => {
+    const toursRes = await apiRequest('/tours');
+    assert.equal(toursRes.status, 200);
+    const tours = toursRes.json.data as { tourId: number; capacity: number }[];
+    const targetTour = tours.find((t) => t.capacity >= 4) ?? tours[0];
+    const firstBatch = targetTour.capacity - 2;
+
+    // 1. Book firstBatch seats & confirm
+    const b1 = await apiRequest('/tour-bookings', {
+      method: 'POST',
+      token: customerToken,
+      body: { tourId: targetTour.tourId, tourDate: '2027-07-15', guestCount: firstBatch },
+    });
+    assert.equal(b1.status, 201);
+    const ref1 = (b1.json.data as { bookingReference: string }).bookingReference;
+    createdTourBookingRefs.push(ref1);
+
+    const c1 = await apiRequest(`/provider/bookings/${ref1}`, {
+      method: 'PATCH',
+      token: guideToken,
+      body: { status: 'CONFIRMED' },
+    });
+    assert.equal(c1.status, 200);
+
+    // 2. Requesting 3 more seats exceeds remaining 2 seats -> 409 Conflict
+    const overflow = await apiRequest('/tour-bookings', {
+      method: 'POST',
+      token: customerToken,
+      body: { tourId: targetTour.tourId, tourDate: '2027-07-15', guestCount: 3 },
+    });
+    assert.equal(overflow.status, 409);
+
+    // 3. Two competing PENDING requests of 2 seats each: first confirms, second fails transactionally with 409
+    const b2 = await apiRequest('/tour-bookings', {
+      method: 'POST',
+      token: customerToken,
+      body: { tourId: targetTour.tourId, tourDate: '2027-07-15', guestCount: 2 },
+    });
+    const b3 = await apiRequest('/tour-bookings', {
+      method: 'POST',
+      token: customerToken,
+      body: { tourId: targetTour.tourId, tourDate: '2027-07-15', guestCount: 2 },
+    });
+    assert.equal(b2.status, 201);
+    assert.equal(b3.status, 201);
+    const ref2 = (b2.json.data as { bookingReference: string }).bookingReference;
+    const ref3 = (b3.json.data as { bookingReference: string }).bookingReference;
+    createdTourBookingRefs.push(ref2, ref3);
+
+    const c2 = await apiRequest(`/provider/bookings/${ref2}`, {
+      method: 'PATCH',
+      token: guideToken,
+      body: { status: 'CONFIRMED' },
+    });
+    assert.equal(c2.status, 200);
+
+    const c3 = await apiRequest(`/provider/bookings/${ref3}`, {
+      method: 'PATCH',
+      token: guideToken,
+      body: { status: 'CONFIRMED' },
+    });
+    assert.equal(c3.status, 409);
+  });
+
+  it('TC-13: Local Guide bookings prevent same-date double booking at request time and confirm time (409 Conflict)', async () => {
+    const guidesRes = await apiRequest('/guides');
+    assert.equal(guidesRes.status, 200);
+    const guides = guidesRes.json.data as { guideId: number }[];
+    const guideId = guides[0].guideId;
+
+    // Create two competing PENDING guide requests on the same date
+    const g1 = await apiRequest('/guide-bookings', {
+      method: 'POST',
+      token: customerToken,
+      body: { guideId, bookingDate: '2027-07-21', guestCount: 2 },
+    });
+    const g2 = await apiRequest('/guide-bookings', {
+      method: 'POST',
+      token: customerToken,
+      body: { guideId, bookingDate: '2027-07-21', guestCount: 3 },
+    });
+    assert.equal(g1.status, 201);
+    assert.equal(g2.status, 201);
+    const ref1 = (g1.json.data as { bookingReference: string }).bookingReference;
+    const ref2 = (g2.json.data as { bookingReference: string }).bookingReference;
+    createdGuideBookingRefs.push(ref1, ref2);
+
+    // Confirm first booking -> 200 OK
+    const conf1 = await apiRequest(`/provider/bookings/${ref1}`, {
+      method: 'PATCH',
+      token: guideToken,
+      body: { status: 'CONFIRMED' },
+    });
+    assert.equal(conf1.status, 200);
+
+    // Attempting to confirm second booking on same date -> 409 Conflict
+    const conf2 = await apiRequest(`/provider/bookings/${ref2}`, {
+      method: 'PATCH',
+      token: guideToken,
+      body: { status: 'CONFIRMED' },
+    });
+    assert.equal(conf2.status, 409);
+
+    // New customer request on that already-confirmed date -> 409 Conflict upfront
+    const g3 = await apiRequest('/guide-bookings', {
+      method: 'POST',
+      token: customerToken,
+      body: { guideId, bookingDate: '2027-07-21', guestCount: 1 },
+    });
+    assert.equal(g3.status, 409);
+  });
+
+  it('TC-14: Server-side pagination (?page & ?limit) returns sliced results and accurate meta on destinations (Section 2.3)', async () => {
+    const p1 = await apiRequest('/destinations?page=1&limit=2');
+    assert.equal(p1.status, 200);
+    assert.equal((p1.json.data as unknown[]).length, 2);
+    assert.equal(p1.json.meta?.page, 1);
+    assert.equal(p1.json.meta?.limit, 2);
+    assert.equal(p1.json.meta?.hasPrev, false);
+    assert.equal(p1.json.meta?.hasNext, true);
+    assert.ok((p1.json.meta?.total ?? 0) >= 5);
+
+    const p2 = await apiRequest('/destinations?page=2&limit=2');
+    assert.equal(p2.status, 200);
+    assert.equal((p2.json.data as unknown[]).length, 2);
+    assert.equal(p2.json.meta?.page, 2);
+    assert.equal(p2.json.meta?.hasPrev, true);
+  });
+
+  it('TC-15: Providers can edit own hotel, room, and tour details while unauthorized roles are blocked (FR-05, FR-08)', async () => {
+    const mineHotels = await apiRequest('/hotels/mine', { token: ownerToken });
+    const hotel = (mineHotels.json.data as { hotelId: number; name: string; rooms: { roomId: number; pricePerNight: string }[] }[])[0];
+    const room = hotel.rooms[0];
+
+    // Guide attempting to edit hotel -> 403
+    const forbiddenHotel = await apiRequest(`/hotels/${hotel.hotelId}`, {
+      method: 'PATCH',
+      token: guideToken,
+      body: { name: 'Hijacked Hotel' },
+    });
+    assert.equal(forbiddenHotel.status, 403);
+
+    // Owner updates own hotel & room cleanly
+    const updHotel = await apiRequest(`/hotels/${hotel.hotelId}`, {
+      method: 'PATCH',
+      token: ownerToken,
+      body: { name: hotel.name },
+    });
+    assert.equal(updHotel.status, 200);
+
+    const updRoom = await apiRequest(`/rooms/${room.roomId}`, {
+      method: 'PATCH',
+      token: ownerToken,
+      body: { pricePerNight: Number(room.pricePerNight) },
+    });
+    assert.equal(updRoom.status, 200);
+
+    // Guide updates own tour package
+    const mineTours = await apiRequest('/tours/mine', { token: guideToken });
+    const tour = (mineTours.json.data as { tourId: number; title: string }[])[0];
+    const updTour = await apiRequest(`/tours/${tour.tourId}`, {
+      method: 'PATCH',
+      token: guideToken,
+      body: { title: tour.title },
+    });
+    assert.equal(updTour.status, 200);
+  });
+
+  it('TC-16: GET /bookings/:reference/history enforces RBAC and returns chronological audit trail (FR-13)', async () => {
+    // Customer, owning Hotel Owner, and Admin can read history of bookedRef
+    const custHist = await apiRequest(`/bookings/${bookedRef}/history`, { token: customerToken });
+    assert.equal(custHist.status, 200);
+    const entries = custHist.json.data as { newStatus: string; changedAt: string }[];
+    assert.ok(entries.length >= 2);
+    assert.equal(entries[0].newStatus, 'PENDING');
+    assert.equal(entries[1].newStatus, 'CONFIRMED');
+
+    const ownerHist = await apiRequest(`/bookings/${bookedRef}/history`, { token: ownerToken });
+    assert.equal(ownerHist.status, 200);
+
+    const adminHist = await apiRequest(`/bookings/${bookedRef}/history`, { token: adminToken });
+    assert.equal(adminHist.status, 200);
+
+    // Unrelated Guide must be blocked with 403 Forbidden
+    const guideHist = await apiRequest(`/bookings/${bookedRef}/history`, { token: guideToken });
+    assert.equal(guideHist.status, 403);
+  });
+
+  it('TC-17: POST /uploads/image validates RBAC, rejects non-images, saves valid PNG and serves it via /uploads (Section 3.7)', async () => {
+    const serverOrigin = baseUrl.replace(/\/api\/v1$/, '');
+    // Minimal valid 1x1 PNG binary buffer
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+
+    // 1. Customer must be blocked with 403 Forbidden
+    const custForm = new FormData();
+    custForm.append('image', new Blob([pngBytes], { type: 'image/png' }), 'test.png');
+    const custRes = await fetch(`${baseUrl}/uploads/image`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${customerToken}` },
+      body: custForm,
+    });
+    assert.equal(custRes.status, 403);
+
+    // 2. Non-image file must be rejected with 400 Bad Request
+    const badForm = new FormData();
+    badForm.append('image', new Blob(['not an image'], { type: 'text/plain' }), 'malicious.txt');
+    const badRes = await fetch(`${baseUrl}/uploads/image`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: badForm,
+    });
+    assert.equal(badRes.status, 400);
+
+    // 3. Hotel Owner uploads valid PNG -> 201 Created and served statically from /uploads
+    const goodForm = new FormData();
+    goodForm.append('image', new Blob([pngBytes], { type: 'image/png' }), 'hotel-cover.png');
+    const goodRes = await fetch(`${baseUrl}/uploads/image`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: goodForm,
+    });
+    assert.equal(goodRes.status, 201);
+    const payload = (await goodRes.json()) as {
+      success: boolean;
+      data: { imageUrl: string; filename: string };
+    };
+    assert.equal(payload.success, true);
+    assert.ok(payload.data.imageUrl.startsWith('/uploads/ceylora-'));
+
+    const staticRes = await fetch(`${serverOrigin}${payload.data.imageUrl}`);
+    assert.equal(staticRes.status, 200);
+    const servedBuf = Buffer.from(await staticRes.arrayBuffer());
+    assert.equal(servedBuf.length, pngBytes.length);
+
+    // Clean up test upload artifact
+    const savedPath = path.join(UPLOADS_DIR, payload.data.filename);
+    if (fs.existsSync(savedPath)) {
+      fs.unlinkSync(savedPath);
+    }
+  });
+
+  it('TC-18: Hotel Owner can create a hotel with a custom Sri Lankan city/district and starter room (FR-05)', async () => {
+    const uniqueCity = `QA Custom City ${Date.now()}`;
+    const createRes = await apiRequest('/hotels', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        customLocation: {
+          name: uniqueCity,
+          district: 'Nuwara Eliya',
+          category: 'Hill Country',
+        },
+        name: 'QA Tea Mist Retreat',
+        address: 'No. 18, Lake Gregory Road, Nuwara Eliya',
+        description: 'Boutique highland villa overlooking lush tea estates and Lake Gregory.',
+        initialRoom: {
+          roomType: 'Lake View Suite',
+          capacity: 2,
+          pricePerNight: 34000,
+          facilities: ['Free Wi-Fi', 'Fireplace', 'Breakfast'],
+        },
+      },
+    });
+
+    assert.equal(createRes.status, 201);
+    const createdHotel = createRes.json.data as {
+      hotelId: number;
+      approvalStatus: string;
+      destinationId: number;
+      destination: { name: string; district: string; latitude: string | null };
+      rooms: { roomId: number; roomType: string }[];
+    };
+
+    assert.equal(createdHotel.approvalStatus, 'PENDING');
+    assert.equal(createdHotel.destination.name, uniqueCity);
+    assert.equal(createdHotel.destination.district, 'Nuwara Eliya');
+    assert.ok(createdHotel.destination.latitude !== null);
+    assert.equal(createdHotel.rooms.length, 1);
+    assert.equal(createdHotel.rooms[0].roomType, 'Lake View Suite');
+
+    // Clean up test hotel & custom destination
+    await prisma.hotel.delete({ where: { hotelId: createdHotel.hotelId } });
+    await prisma.destination.delete({ where: { destinationId: createdHotel.destinationId } });
   });
 });

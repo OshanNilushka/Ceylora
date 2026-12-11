@@ -1,4 +1,15 @@
 @use 'styles/dashboard';
+@import 'leaflet/dist/leaflet.css';
+
+/* Ensure Leaflet map tiles and controls are never distorted by global rules */
+.leaflet-container {
+  font-family: var(--font-body);
+}
+
+.leaflet-container img.leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+}
 
 /* Ceylora Editorial Travel Design System */
 :root {

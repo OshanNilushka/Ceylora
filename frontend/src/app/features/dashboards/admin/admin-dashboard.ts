@@ -4,6 +4,11 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { ApiService } from '../../../core/services/api.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { StatusBadge } from '../../../shared/components/status-badge/status-badge';
+import { BookingTimeline } from '../../../shared/components/booking-timeline/booking-timeline';
+import {
+  ImageUpload,
+  type ImagePresetOption,
+} from '../../../shared/components/image-upload/image-upload';
 
 interface AdminDashboardPayload {
   summary: {
@@ -58,7 +63,7 @@ interface AdminDashboardPayload {
 
 @Component({
   selector: 'app-admin-dashboard',
-  imports: [StatusBadge, DatePipe],
+  imports: [StatusBadge, BookingTimeline, ImageUpload, DatePipe],
   template: `
     <section id="overview" class="dash-hero">
       <img
@@ -118,7 +123,7 @@ interface AdminDashboardPayload {
         <div class="booking-list">
           @for (item of d.listings; track item.listingType + '-' + item.id) {
             <article class="booking-row">
-              <img [src]="item.imageUrl" [alt]="item.title" class="booking-row__thumb" />
+              <img [src]="api.resolveImageUrl(item.imageUrl, '/images/boutique-hotel.jpg')" [alt]="item.title" class="booking-row__thumb" />
               <div class="booking-row__info">
                 <span class="booking-row__ref">
                   {{ item.listingType }} · Provider: {{ item.providerName }}
@@ -172,8 +177,18 @@ interface AdminDashboardPayload {
               <div class="booking-row__side">
                 <app-status-badge [status]="b.status" />
                 <strong>LKR {{ b.totalAmount.toLocaleString() }}</strong>
+                <button
+                  type="button"
+                  class="dash-btn"
+                  (click)="historyRef.set(historyRef() === b.bookingReference ? null : b.bookingReference)"
+                >
+                  {{ historyRef() === b.bookingReference ? 'Hide History' : 'History' }}
+                </button>
               </div>
             </article>
+            @if (historyRef() === b.bookingReference) {
+              <app-booking-timeline [bookingReference]="b.bookingReference" />
+            }
           } @empty {
             <p>No platform bookings recorded yet.</p>
           }
@@ -295,19 +310,30 @@ interface AdminDashboardPayload {
                 <option value="Wildlife">Wildlife</option>
                 <option value="Adventure">Adventure</option>
               </select>
-              <select
-                [value]="newDestImage()"
-                (change)="newDestImage.set($any($event.target).value)"
-              >
-                <option value="/images/kandy-temple-lake.jpg">Kandy Temple &amp; Lake</option>
-                <option value="/images/nuwara-eliya-tea.jpg">Nuwara Eliya Tea Hills</option>
-                <option value="/images/sigiriya.jpg">Sigiriya Sunrise</option>
-                <option value="/images/ella-nine-arches.jpg">Ella Nine Arches</option>
-                <option value="/images/mirissa-beach.jpg">Mirissa Sunset Beach</option>
-                <option value="/images/yala-safari.jpg">Yala Wildlife Safari</option>
-                <option value="/images/galle-fort.jpg">Galle Dutch Fort</option>
-              </select>
             </div>
+            <div class="dash-form-row">
+              <input
+                type="number"
+                step="0.0001"
+                placeholder="Latitude for Map (optional, e.g. 6.9497)"
+                [value]="newDestLat()"
+                (input)="newDestLat.set($any($event.target).value)"
+              />
+              <input
+                type="number"
+                step="0.0001"
+                placeholder="Longitude for Map (optional, e.g. 80.7891)"
+                [value]="newDestLng()"
+                (input)="newDestLng.set($any($event.target).value)"
+              />
+            </div>
+            <app-image-upload
+              label="Destination Cover Photo"
+              [value]="newDestImage()"
+              fallbackImage="/images/nuwara-eliya-tea.jpg"
+              [presets]="destinationPresets"
+              (valueChange)="newDestImage.set($event)"
+            />
             <textarea
               rows="2"
               placeholder="Write a compelling destination overview (minimum 10 characters)..."
@@ -328,7 +354,7 @@ interface AdminDashboardPayload {
             <article class="dash-card">
               <div class="dash-card__media">
                 <img
-                  [src]="dest.images[0]?.imageUrl || '/images/sigiriya.jpg'"
+                  [src]="api.resolveImageUrl(dest.images[0]?.imageUrl, '/images/sigiriya.jpg')"
                   [alt]="dest.name"
                   loading="lazy"
                 />
@@ -386,8 +412,18 @@ interface AdminDashboardPayload {
   `,
 })
 export class AdminDashboard implements OnInit {
-  private readonly api = inject(ApiService);
+  protected readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
+
+  protected readonly destinationPresets: ImagePresetOption[] = [
+    { label: 'Kandy Temple & Lake', url: '/images/kandy-temple-lake.jpg' },
+    { label: 'Nuwara Eliya Tea Hills', url: '/images/nuwara-eliya-tea.jpg' },
+    { label: 'Sigiriya Sunrise', url: '/images/sigiriya.jpg' },
+    { label: 'Ella Nine Arches', url: '/images/ella-nine-arches.jpg' },
+    { label: 'Mirissa Sunset Beach', url: '/images/mirissa-beach.jpg' },
+    { label: 'Yala Wildlife Safari', url: '/images/yala-safari.jpg' },
+    { label: 'Galle Dutch Fort', url: '/images/galle-fort.jpg' },
+  ];
 
   protected readonly data = signal<AdminDashboardPayload | null>(null);
   protected readonly mediaLibrary = [
@@ -400,12 +436,15 @@ export class AdminDashboard implements OnInit {
   ];
   protected readonly toastMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly historyRef = signal<string | null>(null);
 
   protected readonly showAddDest = signal(false);
   protected readonly newDestName = signal('');
   protected readonly newDestDistrict = signal('');
   protected readonly newDestCategory = signal('Hill Country');
   protected readonly newDestImage = signal('/images/nuwara-eliya-tea.jpg');
+  protected readonly newDestLat = signal('');
+  protected readonly newDestLng = signal('');
   protected readonly newDestDescription = signal('');
 
   ngOnInit(): void {
@@ -415,6 +454,9 @@ export class AdminDashboard implements OnInit {
   protected createDestination(event: Event): void {
     event.preventDefault();
     this.errorMessage.set(null);
+    const lat = this.newDestLat().trim() ? Number(this.newDestLat()) : undefined;
+    const lng = this.newDestLng().trim() ? Number(this.newDestLng()) : undefined;
+
     this.api
       .post('/destinations', {
         name: this.newDestName(),
@@ -422,6 +464,8 @@ export class AdminDashboard implements OnInit {
         category: this.newDestCategory(),
         description: this.newDestDescription(),
         imageUrl: this.newDestImage(),
+        ...(lat !== undefined && Number.isFinite(lat) ? { latitude: lat } : {}),
+        ...(lng !== undefined && Number.isFinite(lng) ? { longitude: lng } : {}),
         status: 'PUBLISHED',
       })
       .subscribe({
@@ -429,6 +473,8 @@ export class AdminDashboard implements OnInit {
           this.showAddDest.set(false);
           this.newDestName.set('');
           this.newDestDistrict.set('');
+          this.newDestLat.set('');
+          this.newDestLng.set('');
           this.newDestDescription.set('');
           this.toastMessage.set(res.message);
           this.loadDashboard();

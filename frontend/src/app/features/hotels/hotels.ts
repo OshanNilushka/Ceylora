@@ -3,6 +3,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
+import {
+  ServiceReviews,
+  type PublicReviewDto,
+} from '../../shared/components/service-reviews/service-reviews';
+import { Pagination, type PaginationMeta } from '../../shared/components/pagination/pagination';
 
 interface ApiRoom {
   roomId: number;
@@ -18,6 +23,7 @@ interface ApiHotel {
   name: string;
   description: string;
   address: string;
+  imageUrl?: string | null;
   destination: {
     name: string;
     district: string;
@@ -28,7 +34,7 @@ interface ApiHotel {
 
 @Component({
   selector: 'app-hotels',
-  imports: [RouterLink],
+  imports: [RouterLink, ServiceReviews, Pagination],
   template: `
     <section class="page-banner">
       <img
@@ -75,7 +81,7 @@ interface ApiHotel {
             <article class="hotel-block">
               <div class="hotel-block__media">
                 <img
-                  [src]="hotel.destination.images[0]?.imageUrl || '/images/boutique-hotel.jpg'"
+                  [src]="api.resolveImageUrl(hotel.imageUrl || hotel.destination.images[0]?.imageUrl, '/images/boutique-hotel.jpg')"
                   [alt]="hotel.name"
                   loading="lazy"
                 />
@@ -166,12 +172,26 @@ interface ApiHotel {
                     }
                   }
                 </div>
+
+                <app-service-reviews [reviews]="reviewsForHotel(hotel.hotelId)" />
               </div>
             </article>
           } @empty {
             <p class="muted">No approved hotels matched your search.</p>
           }
         </div>
+
+        <app-pagination
+          [page]="meta().page"
+          [limit]="meta().limit"
+          [total]="meta().total"
+          [totalPages]="meta().totalPages"
+          [hasPrev]="meta().hasPrev"
+          [hasNext]="meta().hasNext"
+          [pageSizeOptions]="[2, 6, 12]"
+          (pageChange)="onPageChange($event)"
+          (limitChange)="onLimitChange($event)"
+        />
       }
     </section>
   `,
@@ -364,11 +384,22 @@ interface ApiHotel {
   `,
 })
 export class Hotels implements OnInit {
-  private readonly api = inject(ApiService);
+  protected readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
 
   protected readonly hotels = signal<ApiHotel[]>([]);
+  protected readonly hotelReviews = signal<PublicReviewDto[]>([]);
   protected readonly searchQuery = signal('');
+  protected readonly page = signal(1);
+  protected readonly limit = signal(6);
+  protected readonly meta = signal<PaginationMeta>({
+    page: 1,
+    limit: 6,
+    total: 0,
+    totalPages: 1,
+    hasNext: false,
+    hasPrev: false,
+  });
   protected readonly isLoading = signal(true);
   protected readonly activeRoomId = signal<number | null>(null);
   protected readonly checkIn = signal('2026-12-26');
@@ -380,10 +411,29 @@ export class Hotels implements OnInit {
 
   ngOnInit(): void {
     this.loadHotels();
+    this.api.get<PublicReviewDto[]>('/reviews', { serviceType: 'HOTEL' }).subscribe({
+      next: (res) => this.hotelReviews.set(res.data ?? []),
+    });
+  }
+
+  protected reviewsForHotel(hotelId: number): PublicReviewDto[] {
+    return this.hotelReviews().filter((r) => r.serviceId === hotelId);
   }
 
   protected onSearch(event: Event): void {
     event.preventDefault();
+    this.page.set(1);
+    this.loadHotels();
+  }
+
+  protected onPageChange(nextPage: number): void {
+    this.page.set(nextPage);
+    this.loadHotels();
+  }
+
+  protected onLimitChange(nextLimit: number): void {
+    this.limit.set(nextLimit);
+    this.page.set(1);
     this.loadHotels();
   }
 
@@ -424,10 +474,19 @@ export class Hotels implements OnInit {
 
   private loadHotels(): void {
     this.isLoading.set(true);
+    const params: Record<string, string | number> = {
+      page: this.page(),
+      limit: this.limit(),
+    };
     const q = this.searchQuery().trim();
-    this.api.get<ApiHotel[]>('/hotels', q ? { q } : undefined).subscribe({
+    if (q) params['q'] = q;
+
+    this.api.get<ApiHotel[]>('/hotels', params).subscribe({
       next: (res) => {
         this.hotels.set(res.data ?? []);
+        if (res.meta) {
+          this.meta.set(res.meta as PaginationMeta);
+        }
         this.isLoading.set(false);
       },
       error: () => {

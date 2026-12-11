@@ -7,6 +7,7 @@ import { authorizeRoles } from '../../middleware/role.middleware.js';
 import { validateRequest } from '../../middleware/validate.middleware.js';
 import { sendSuccess } from '../../utils/apiResponse.js';
 import { AppError } from '../../utils/appError.js';
+import { buildPaginationMeta, parsePagination } from '../../utils/pagination.js';
 
 const router = Router();
 
@@ -19,6 +20,7 @@ const createTourSchema = z.object({
     price: z.number().positive(),
     capacity: z.number().int().min(1).max(50),
     meetingDetails: z.string().trim().max(300).optional(),
+    imageUrl: z.string().trim().max(500).optional(),
   }),
 });
 
@@ -30,37 +32,52 @@ const updateTourSchema = z.object({
     price: z.number().positive().optional(),
     capacity: z.number().int().min(1).max(50).optional(),
     meetingDetails: z.string().trim().max(300).optional(),
+    imageUrl: z.string().trim().max(500).nullable().optional(),
   }),
 });
 
-// Public: List ONLY APPROVED tour packages
+// Public: List & paginate ONLY APPROVED tour packages
 router.get('/', async (req, res, next) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const { page, limit, skip } = parsePagination(req);
 
-    const tours = await prisma.tourPackage.findMany({
-      where: {
-        status: ApprovalStatus.APPROVED,
-        guide: { approvalStatus: ApprovalStatus.APPROVED },
-        ...(q
-          ? {
-              OR: [
-                { title: { contains: q, mode: 'insensitive' } },
-                { description: { contains: q, mode: 'insensitive' } },
-                { destination: { name: { contains: q, mode: 'insensitive' } } },
-                { destination: { district: { contains: q, mode: 'insensitive' } } },
-              ],
-            }
-          : {}),
-      },
-      include: {
-        destination: { include: { images: true } },
-        guide: { include: { user: { select: { userId: true, fullName: true } } } },
-      },
-      orderBy: { tourId: 'asc' },
-    });
+    const where = {
+      status: ApprovalStatus.APPROVED,
+      guide: { approvalStatus: ApprovalStatus.APPROVED },
+      ...(q
+        ? {
+            OR: [
+              { title: { contains: q, mode: 'insensitive' as const } },
+              { description: { contains: q, mode: 'insensitive' as const } },
+              { destination: { name: { contains: q, mode: 'insensitive' as const } } },
+              { destination: { district: { contains: q, mode: 'insensitive' as const } } },
+            ],
+          }
+        : {}),
+    };
 
-    sendSuccess(res, tours, 'Approved tour packages retrieved');
+    const [tours, total] = await Promise.all([
+      prisma.tourPackage.findMany({
+        where,
+        include: {
+          destination: { include: { images: true } },
+          guide: { include: { user: { select: { userId: true, fullName: true } } } },
+        },
+        orderBy: { tourId: 'asc' },
+        skip,
+        take: limit,
+      }),
+      prisma.tourPackage.count({ where }),
+    ]);
+
+    sendSuccess(
+      res,
+      tours,
+      'Approved tour packages retrieved',
+      200,
+      buildPaginationMeta(total, page, limit)
+    );
   } catch (error) {
     next(error);
   }
@@ -100,7 +117,7 @@ router.post(
   validateRequest(createTourSchema),
   async (req, res, next) => {
     try {
-      const { destinationId, title, description, duration, price, capacity, meetingDetails } =
+      const { destinationId, title, description, duration, price, capacity, meetingDetails, imageUrl } =
         req.body;
 
       let guide = await prisma.guide.findUnique({ where: { userId: req.user!.userId } });
@@ -135,6 +152,7 @@ router.post(
           price,
           capacity,
           meetingDetails: meetingDetails ?? null,
+          imageUrl: imageUrl || null,
           status:
             req.user!.role === RoleName.ADMIN ? ApprovalStatus.APPROVED : ApprovalStatus.PENDING,
         },

@@ -170,6 +170,27 @@ router.post(
         throw new AppError(`This tour supports a maximum of ${tour.capacity} guests`, 400);
       }
 
+      // Check cumulative confirmed seats already booked for the same tour & date
+      const confirmedAggregate = await prisma.tourBooking.aggregate({
+        where: {
+          tourId,
+          tourDate: parsedDate,
+          status: BookingStatus.CONFIRMED,
+        },
+        _sum: { guestCount: true },
+      });
+
+      const bookedSeats = confirmedAggregate._sum.guestCount ?? 0;
+      const remainingSeats = tour.capacity - bookedSeats;
+      if (guestCount > remainingSeats) {
+        throw new AppError(
+          remainingSeats <= 0
+            ? `This tour is fully booked for ${tourDate}`
+            : `Only ${remainingSeats} seat(s) remaining for this tour on ${tourDate} (capacity: ${tour.capacity})`,
+          409
+        );
+      }
+
       const totalAmount = Number(tour.price) * guestCount;
       const bookingReference = generateBookingReference('TUR');
 
@@ -228,6 +249,22 @@ router.post(
 
       if (!guide) {
         throw new AppError('Selected local guide is not available for booking', 404);
+      }
+
+      // Prevent booking a local guide who already has a confirmed booking on the same date
+      const existingConfirmedGuideBooking = await prisma.guideBooking.findFirst({
+        where: {
+          guideId,
+          bookingDate: parsedDate,
+          status: BookingStatus.CONFIRMED,
+        },
+      });
+
+      if (existingConfirmedGuideBooking) {
+        throw new AppError(
+          `This local guide is already booked and confirmed on ${bookingDate}`,
+          409
+        );
       }
 
       const bookingReference = generateBookingReference('GDE');
@@ -324,7 +361,10 @@ router.get(
           guests: b.guests,
           totalAmount: Number(b.totalAmount),
           status: b.status,
-          imageUrl: b.room.hotel.destination.images[0]?.imageUrl ?? '/images/boutique-hotel.jpg',
+          imageUrl:
+            b.room.hotel.imageUrl ??
+            b.room.hotel.destination.images[0]?.imageUrl ??
+            '/images/boutique-hotel.jpg',
           reviewed: reviewedRefs.has(b.bookingReference),
           createdAt: b.createdAt,
         })),
@@ -339,7 +379,7 @@ router.get(
           guests: b.guestCount,
           totalAmount: Number(b.totalAmount),
           status: b.status,
-          imageUrl: b.tour.destination.images[0]?.imageUrl ?? '/images/sigiriya.jpg',
+          imageUrl: b.tour.imageUrl ?? b.tour.destination.images[0]?.imageUrl ?? '/images/sigiriya.jpg',
           reviewed: reviewedRefs.has(b.bookingReference),
           createdAt: b.createdAt,
         })),
@@ -518,7 +558,10 @@ router.get(
           guests: b.guests,
           totalAmount: Number(b.totalAmount),
           status: b.status,
-          imageUrl: b.room.hotel.destination.images[0]?.imageUrl ?? '/images/boutique-hotel.jpg',
+          imageUrl:
+            b.room.hotel.imageUrl ??
+            b.room.hotel.destination.images[0]?.imageUrl ??
+            '/images/boutique-hotel.jpg',
           createdAt: b.createdAt,
         }));
 
@@ -558,7 +601,10 @@ router.get(
             guests: b.guestCount,
             totalAmount: Number(b.totalAmount),
             status: b.status,
-            imageUrl: b.tour.destination.images[0]?.imageUrl ?? '/images/ella-nine-arches.jpg',
+            imageUrl:
+              b.tour.imageUrl ??
+              b.tour.destination.images[0]?.imageUrl ??
+              '/images/ella-nine-arches.jpg',
             createdAt: b.createdAt,
           })),
           ...guideBookings.map((b) => ({
@@ -701,6 +747,28 @@ router.patch(
         }
 
         const updated = await prisma.$transaction(async (tx) => {
+          // Enforce cumulative tour capacity across all confirmed bookings for the same date
+          if (newStatus === BookingStatus.CONFIRMED) {
+            const confirmedAggregate = await tx.tourBooking.aggregate({
+              where: {
+                tourId: tourBooking.tourId,
+                tourDate: tourBooking.tourDate,
+                tourBookingId: { not: tourBooking.tourBookingId },
+                status: BookingStatus.CONFIRMED,
+              },
+              _sum: { guestCount: true },
+            });
+
+            const alreadyConfirmed = confirmedAggregate._sum.guestCount ?? 0;
+            if (alreadyConfirmed + tourBooking.guestCount > tourBooking.tour.capacity) {
+              const remaining = Math.max(0, tourBooking.tour.capacity - alreadyConfirmed);
+              throw new AppError(
+                `Cannot confirm: exceeds tour capacity (${alreadyConfirmed}/${tourBooking.tour.capacity} seats already confirmed; only ${remaining} remaining)`,
+                409
+              );
+            }
+          }
+
           const row = await tx.tourBooking.update({
             where: { bookingReference },
             data: { status: newStatus, statusUpdatedAt: new Date() },
@@ -739,6 +807,25 @@ router.patch(
         }
 
         const updated = await prisma.$transaction(async (tx) => {
+          // Prevent confirming two bookings for the same local guide on the same date
+          if (newStatus === BookingStatus.CONFIRMED) {
+            const conflict = await tx.guideBooking.findFirst({
+              where: {
+                guideId: guideBooking.guideId,
+                bookingDate: guideBooking.bookingDate,
+                guideBookingId: { not: guideBooking.guideBookingId },
+                status: BookingStatus.CONFIRMED,
+              },
+            });
+
+            if (conflict) {
+              throw new AppError(
+                `Cannot confirm: guide already has a confirmed booking (${conflict.bookingReference}) on this date`,
+                409
+              );
+            }
+          }
+
           const row = await tx.guideBooking.update({
             where: { bookingReference },
             data: { status: newStatus, statusUpdatedAt: new Date() },
@@ -768,5 +855,97 @@ router.patch(
     }
   }
 );
+
+// ============================================================================
+// FR-13: Booking Status Audit Timeline (Strict RBAC + Record Ownership)
+// ============================================================================
+
+router.get('/bookings/:reference/history', authenticate, async (req, res, next) => {
+  try {
+    const bookingReference = String(req.params.reference);
+    const userId = req.user!.userId;
+    const role = req.user!.role;
+
+    let authorized = role === RoleName.ADMIN;
+    let found = false;
+
+    const hotelBooking = await prisma.hotelBooking.findUnique({
+      where: { bookingReference },
+      include: { room: { include: { hotel: true } } },
+    });
+    if (hotelBooking) {
+      found = true;
+      if (
+        hotelBooking.customerId === userId ||
+        hotelBooking.room.hotel.ownerUserId === userId
+      ) {
+        authorized = true;
+      }
+    }
+
+    if (!found) {
+      const tourBooking = await prisma.tourBooking.findUnique({
+        where: { bookingReference },
+        include: { tour: { include: { guide: true } } },
+      });
+      if (tourBooking) {
+        found = true;
+        if (tourBooking.customerId === userId || tourBooking.tour.guide.userId === userId) {
+          authorized = true;
+        }
+      }
+    }
+
+    if (!found) {
+      const guideBooking = await prisma.guideBooking.findUnique({
+        where: { bookingReference },
+        include: { guide: true },
+      });
+      if (guideBooking) {
+        found = true;
+        if (guideBooking.customerId === userId || guideBooking.guide.userId === userId) {
+          authorized = true;
+        }
+      }
+    }
+
+    if (!found) {
+      throw new AppError('Booking not found', 404);
+    }
+
+    if (!authorized) {
+      throw new AppError('Forbidden: You do not have access to this booking history', 403);
+    }
+
+    const entries = await prisma.bookingStatusHistory.findMany({
+      where: { bookingReference },
+      include: {
+        changedBy: {
+          select: {
+            fullName: true,
+            role: { select: { roleName: true } },
+          },
+        },
+      },
+      orderBy: { changedAt: 'asc' },
+    });
+
+    const formatted = entries.map((e) => ({
+      historyId: e.historyId,
+      bookingReference: e.bookingReference,
+      serviceType: e.serviceType,
+      previousStatus: e.previousStatus,
+      newStatus: e.newStatus,
+      note: e.note,
+      changedAt: e.changedAt,
+      changedByName: e.changedBy?.fullName ?? 'System',
+      changedByRole: e.changedBy?.role.roleName ?? null,
+    }));
+
+    sendSuccess(res, formatted, 'Booking status history retrieved');
+  } catch (error) {
+    next(error);
+  }
+});
 
 export default router;

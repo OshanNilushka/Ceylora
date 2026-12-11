@@ -18,15 +18,81 @@ const createReviewSchema = z.object({
   }),
 });
 
-// Public: List ONLY APPROVED reviews
-router.get('/', async (_req, res, next) => {
+// Public: List ONLY APPROVED reviews with optional ?serviceType=HOTEL|TOUR|GUIDE&serviceId=1
+router.get('/', async (req, res, next) => {
   try {
+    const rawType = typeof req.query.serviceType === 'string' ? req.query.serviceType.toUpperCase() : '';
+    const rawServiceId = typeof req.query.serviceId === 'string' ? Number(req.query.serviceId) : NaN;
+
+    const validServiceType =
+      rawType === ServiceType.HOTEL || rawType === ServiceType.TOUR || rawType === ServiceType.GUIDE
+        ? (rawType as ServiceType)
+        : undefined;
+
     const reviews = await prisma.review.findMany({
-      where: { moderationStatus: ModerationStatus.APPROVED },
+      where: {
+        moderationStatus: ModerationStatus.APPROVED,
+        ...(validServiceType ? { serviceType: validServiceType } : {}),
+        ...(Number.isInteger(rawServiceId) && rawServiceId > 0 ? { serviceId: rawServiceId } : {}),
+      },
       include: { customer: { select: { userId: true, fullName: true } } },
       orderBy: { createdAt: 'desc' },
     });
-    sendSuccess(res, reviews, 'Approved reviews retrieved');
+
+    // Resolve service names in batch so frontend cards show the real hotel/tour/guide title
+    const hotelIds = reviews.filter((r) => r.serviceType === ServiceType.HOTEL).map((r) => r.serviceId);
+    const tourIds = reviews.filter((r) => r.serviceType === ServiceType.TOUR).map((r) => r.serviceId);
+    const guideIds = reviews.filter((r) => r.serviceType === ServiceType.GUIDE).map((r) => r.serviceId);
+
+    const [hotels, tours, guides] = await Promise.all([
+      hotelIds.length
+        ? prisma.hotel.findMany({
+            where: { hotelId: { in: hotelIds } },
+            select: { hotelId: true, name: true },
+          })
+        : Promise.resolve([]),
+      tourIds.length
+        ? prisma.tourPackage.findMany({
+            where: { tourId: { in: tourIds } },
+            select: { tourId: true, title: true },
+          })
+        : Promise.resolve([]),
+      guideIds.length
+        ? prisma.guide.findMany({
+            where: { guideId: { in: guideIds } },
+            include: { user: { select: { fullName: true } } },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const hotelMap = new Map(hotels.map((h) => [h.hotelId, h.name]));
+    const tourMap = new Map(tours.map((t) => [t.tourId, t.title]));
+    const guideMap = new Map(guides.map((g) => [g.guideId, `${g.user.fullName} · Local Guide`]));
+
+    const enriched = reviews.map((r) => {
+      let serviceName = 'Ceylora Experience';
+      if (r.serviceType === ServiceType.HOTEL) {
+        serviceName = hotelMap.get(r.serviceId) ?? 'Approved Hotel Stay';
+      } else if (r.serviceType === ServiceType.TOUR) {
+        serviceName = tourMap.get(r.serviceId) ?? 'Guided Tour Package';
+      } else if (r.serviceType === ServiceType.GUIDE) {
+        serviceName = guideMap.get(r.serviceId) ?? 'Verified Local Guide';
+      }
+
+      return {
+        reviewId: r.reviewId,
+        serviceType: r.serviceType,
+        serviceId: r.serviceId,
+        serviceName,
+        bookingReference: r.bookingReference,
+        rating: r.rating,
+        comment: r.comment,
+        authorName: r.customer.fullName,
+        createdAt: r.createdAt,
+      };
+    });
+
+    sendSuccess(res, enriched, 'Approved reviews retrieved');
   } catch (error) {
     next(error);
   }

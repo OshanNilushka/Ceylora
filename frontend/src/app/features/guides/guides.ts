@@ -3,6 +3,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
+import {
+  ServiceReviews,
+  type PublicReviewDto,
+} from '../../shared/components/service-reviews/service-reviews';
+import { Pagination, type PaginationMeta } from '../../shared/components/pagination/pagination';
 
 interface ApiGuide {
   guideId: number;
@@ -17,7 +22,7 @@ interface ApiGuide {
 
 @Component({
   selector: 'app-guides',
-  imports: [RouterLink],
+  imports: [RouterLink, ServiceReviews, Pagination],
   template: `
     <section class="page-banner">
       <img
@@ -54,7 +59,7 @@ interface ApiGuide {
             <article class="listing-card">
               <div class="listing-card__media">
                 <img
-                  [src]="guide.profileImage || '/images/local-guide-tour.jpg'"
+                  [src]="api.resolveImageUrl(guide.profileImage, '/images/local-guide-tour.jpg')"
                   [alt]="guide.user.fullName"
                   loading="lazy"
                 />
@@ -109,12 +114,26 @@ interface ApiGuide {
                     }
                   </form>
                 }
+
+                <app-service-reviews [reviews]="reviewsForGuide(guide.guideId)" />
               </div>
             </article>
           } @empty {
             <p>No approved guides are available yet.</p>
           }
         </div>
+
+        <app-pagination
+          [page]="meta().page"
+          [limit]="meta().limit"
+          [total]="meta().total"
+          [totalPages]="meta().totalPages"
+          [hasPrev]="meta().hasPrev"
+          [hasNext]="meta().hasNext"
+          [pageSizeOptions]="[2, 6, 12]"
+          (pageChange)="onPageChange($event)"
+          (limitChange)="onLimitChange($event)"
+        />
       }
     </section>
   `,
@@ -280,10 +299,21 @@ interface ApiGuide {
   `,
 })
 export class Guides implements OnInit {
-  private readonly api = inject(ApiService);
+  protected readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
 
   protected readonly guides = signal<ApiGuide[]>([]);
+  protected readonly guideReviews = signal<PublicReviewDto[]>([]);
+  protected readonly page = signal(1);
+  protected readonly limit = signal(6);
+  protected readonly meta = signal<PaginationMeta>({
+    page: 1,
+    limit: 6,
+    total: 0,
+    totalPages: 1,
+    hasNext: false,
+    hasPrev: false,
+  });
   protected readonly isLoading = signal(true);
   protected readonly activeGuideId = signal<number | null>(null);
   protected readonly bookingDate = signal('2026-12-25');
@@ -292,9 +322,32 @@ export class Guides implements OnInit {
   protected readonly errorMessage = signal<string | null>(null);
 
   ngOnInit(): void {
-    this.api.get<ApiGuide[]>('/guides').subscribe({
+    this.loadGuides();
+
+    this.api.get<PublicReviewDto[]>('/reviews', { serviceType: 'GUIDE' }).subscribe({
+      next: (res) => this.guideReviews.set(res.data ?? []),
+    });
+  }
+
+  protected onPageChange(nextPage: number): void {
+    this.page.set(nextPage);
+    this.loadGuides();
+  }
+
+  protected onLimitChange(nextLimit: number): void {
+    this.limit.set(nextLimit);
+    this.page.set(1);
+    this.loadGuides();
+  }
+
+  private loadGuides(): void {
+    this.isLoading.set(true);
+    this.api.get<ApiGuide[]>('/guides', { page: this.page(), limit: this.limit() }).subscribe({
       next: (res) => {
         this.guides.set(res.data ?? []);
+        if (res.meta) {
+          this.meta.set(res.meta as PaginationMeta);
+        }
         this.isLoading.set(false);
       },
       error: () => {
@@ -302,6 +355,10 @@ export class Guides implements OnInit {
         this.errorMessage.set('Could not load local guides from the backend API.');
       },
     });
+  }
+
+  protected reviewsForGuide(guideId: number): PublicReviewDto[] {
+    return this.guideReviews().filter((r) => r.serviceId === guideId);
   }
 
   protected submitGuideBooking(guideId: number, event: Event): void {

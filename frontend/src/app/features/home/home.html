@@ -176,11 +176,9 @@
           <span>Destination / District</span>
           <select [value]="plannerDestination()" (change)="onPlannerDestinationChange($event)">
             <option value="All Sri Lanka">All Sri Lanka (25 Districts)</option>
-            <option value="Sigiriya">Sigiriya · Matale</option>
-            <option value="Ella">Ella · Badulla</option>
-            <option value="Mirissa">Mirissa · Matara</option>
-            <option value="Yala">Yala · Hambantota</option>
-            <option value="Galle">Galle Dutch Fort · Galle</option>
+            @for (d of destinations(); track d.id) {
+              <option [value]="d.name">{{ d.name }} · {{ d.district }}</option>
+            }
           </select>
         </label>
 
@@ -326,7 +324,7 @@
   </div>
 
   <div class="hotel-grid">
-    @for (hotel of featuredHotels; track hotel.id) {
+    @for (hotel of featuredHotels(); track hotel.id) {
       <article class="photo-card">
         <div class="photo-card__media">
           <img [src]="hotel.imageUrl" [alt]="hotel.altText" loading="lazy" />
@@ -365,7 +363,7 @@
     </div>
 
     <div class="guides-grid">
-      @for (guide of featuredGuides; track guide.id) {
+      @for (guide of featuredGuides(); track guide.id) {
         <article class="guide-spotlight">
           <img [src]="guide.imageUrl" [alt]="guide.altText" loading="lazy" />
           <div class="guide-spotlight__body">
@@ -399,17 +397,19 @@
   </div>
 
   <div class="reviews-grid">
-    @for (review of reviews; track review.id) {
+    @for (review of reviews(); track review.id) {
       <article class="review-card">
         <div class="review-card__top">
-          <span class="review-card__stars" aria-label="5 out of 5 stars">&#9733;&#9733;&#9733;&#9733;&#9733;</span>
+          <span class="review-card__stars" [attr.aria-label]="review.rating + ' out of 5 stars'">
+            {{ starsText(review.rating) }}
+          </span>
           <span class="review-card__badge">{{ review.serviceType }}</span>
         </div>
         <p class="review-card__quote">"{{ review.comment }}"</p>
         <div class="review-card__footer">
           <div>
             <strong>{{ review.author }}</strong>
-            <span>{{ review.country }}</span>
+            <span>{{ review.country }} · {{ review.dateLabel }}</span>
           </div>
           <small>{{ review.serviceName }}</small>
         </div>
