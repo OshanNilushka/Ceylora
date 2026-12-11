@@ -11,6 +11,7 @@ import bookingsRoutes from '../modules/bookings/bookings.routes.js';
 import reviewsRoutes from '../modules/reviews/reviews.routes.js';
 import wishlistsRoutes from '../modules/wishlists/wishlists.routes.js';
 import adminRoutes from '../modules/admin/admin.routes.js';
+import uploadsRoutes from '../modules/uploads/uploads.routes.js';
 
 const router = Router();
 
@@ -37,6 +38,7 @@ router.use('/guides', guidesRoutes);
 router.use('/reviews', reviewsRoutes);
 router.use('/wishlists', wishlistsRoutes);
 router.use('/admin', adminRoutes);
+router.use('/uploads', uploadsRoutes);
 
 // Mount booking routes at /api/v1 level (/hotel-bookings, /tour-bookings, /guide-bookings, /me/bookings, /provider/bookings/:id)
 router.use('/', bookingsRoutes);

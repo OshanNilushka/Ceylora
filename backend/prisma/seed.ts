@@ -3,6 +3,7 @@ import {
   AccountStatus,
   ApprovalStatus,
   BookingStatus,
+  ModerationStatus,
   PrismaClient,
   PublishStatus,
   RoleName,
@@ -406,6 +407,58 @@ async function main() {
         },
       });
     }
+  }
+
+  // 7. Seed initial APPROVED reviews (keeps CEY-TUR-DEMO02 unreviewed for live demo review submission)
+  const ellaTour = await prisma.tourPackage.findFirst({
+    where: { title: 'Ella Nine Arches & Tea Estate Rail TOUR' },
+  });
+
+  const seededReviews = [
+    {
+      bookingReference: 'CEY-HTL-SEED-REV1',
+      serviceType: ServiceType.HOTEL,
+      serviceId: ellaHotel.hotelId,
+      rating: 5,
+      comment:
+        'Unforgettable hillside stay in Ella! The infinity pool overlooking misty tea valleys and warm Sri Lankan hospitality made our trip special.',
+    },
+    ...(ellaTour
+      ? [
+          {
+            bookingReference: 'CEY-TUR-SEED-REV2',
+            serviceType: ServiceType.TOUR,
+            serviceId: ellaTour.tourId,
+            rating: 5,
+            comment:
+              'The blue train ride to Ella and walk across Nine Arches Bridge was seamlessly organised from start to finish.',
+          },
+        ]
+      : []),
+    {
+      bookingReference: 'CEY-GDE-SEED-REV3',
+      serviceType: ServiceType.GUIDE,
+      serviceId: guideProfile.guideId,
+      rating: 5,
+      comment:
+        'Kasun shared deep local history, quiet tea trails, and the best sunrise viewpoints. Booking directly on Ceylora felt completely trustworthy.',
+    },
+  ];
+
+  for (const rev of seededReviews) {
+    await prisma.review.upsert({
+      where: { bookingReference: rev.bookingReference },
+      update: {},
+      create: {
+        customerId,
+        serviceType: rev.serviceType,
+        serviceId: rev.serviceId,
+        bookingReference: rev.bookingReference,
+        rating: rev.rating,
+        comment: rev.comment,
+        moderationStatus: ModerationStatus.APPROVED,
+      },
+    });
   }
 
   console.log('Ceylora RBAC seed completed successfully.');

@@ -74,10 +74,14 @@ export class AuthService {
     this.currentUserSignal.set(user);
   }
 
-  logout(): void {
+  clearSession(): void {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(USER_STORAGE_KEY);
     this.currentUserSignal.set(null);
+  }
+
+  logout(): void {
+    this.clearSession();
     void this.router.navigate(['/']);
   }
 

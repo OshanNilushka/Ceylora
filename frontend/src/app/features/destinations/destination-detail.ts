@@ -1,7 +1,11 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
+import {
+  SriLankaMap,
+  type SriLankaMapPin,
+} from '../../shared/components/sri-lanka-map/sri-lanka-map';
 
 interface DestinationDetailDto {
   destinationId: number;
@@ -17,6 +21,7 @@ interface DestinationDetailDto {
     name: string;
     address: string;
     description: string;
+    imageUrl?: string | null;
     rooms: { roomId: number; roomType: string; pricePerNight: string | number; capacity: number }[];
   }[];
   tourPackages: {
@@ -26,13 +31,14 @@ interface DestinationDetailDto {
     price: string | number;
     capacity: number;
     description: string;
+    imageUrl?: string | null;
     guide: { user: { fullName: string } };
   }[];
 }
 
 @Component({
   selector: 'app-destination-detail',
-  imports: [RouterLink],
+  imports: [RouterLink, SriLankaMap],
   template: `
     @if (isLoading()) {
       <section class="container page" style="padding-top: 8rem">
@@ -41,7 +47,7 @@ interface DestinationDetailDto {
     } @else if (destination(); as dest) {
       <section class="detail-hero">
         <img
-          [src]="dest.images[0]?.imageUrl || '/images/sigiriya.jpg'"
+          [src]="api.resolveImageUrl(dest.images[0]?.imageUrl, '/images/sigiriya.jpg')"
           [alt]="dest.images[0]?.altText || dest.name"
           class="detail-hero__img"
         />
@@ -90,6 +96,23 @@ interface DestinationDetailDto {
           </div>
         </div>
 
+        @if (mapPins().length > 0) {
+          <section class="dash-panel">
+            <div class="dash-panel__head">
+              <h2>Interactive Location Map (Leaflet · OpenStreetMap) · {{ dest.district }} District</h2>
+              <a
+                [href]="externalMapUrl()"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="section__link"
+              >
+                Open in OpenStreetMap &nearr;
+              </a>
+            </div>
+            <app-sri-lanka-map [pins]="mapPins()" height="390px" [singleZoom]="13" />
+          </section>
+        }
+
         <section class="dash-panel">
           <div class="dash-panel__head">
             <h2>Approved Hotels Near {{ dest.name }}</h2>
@@ -99,7 +122,11 @@ interface DestinationDetailDto {
             @for (hotel of dest.hotels; track hotel.hotelId) {
               <article class="dash-card">
                 <div class="dash-card__media">
-                  <img src="/images/boutique-hotel.jpg" [alt]="hotel.name" loading="lazy" />
+                  <img
+                    [src]="api.resolveImageUrl(hotel.imageUrl || dest.images[0]?.imageUrl, '/images/boutique-hotel.jpg')"
+                    [alt]="hotel.name"
+                    loading="lazy"
+                  />
                   <span class="dash-card__badge">{{ hotel.rooms.length }} Room Type(s)</span>
                 </div>
                 <div class="dash-card__body">
@@ -129,7 +156,7 @@ interface DestinationDetailDto {
               <article class="dash-card">
                 <div class="dash-card__media">
                   <img
-                    [src]="dest.images[0]?.imageUrl || '/images/ella-nine-arches.jpg'"
+                    [src]="api.resolveImageUrl(tour.imageUrl || dest.images[0]?.imageUrl, '/images/ella-nine-arches.jpg')"
                     [alt]="tour.title"
                     loading="lazy"
                   />
@@ -270,6 +297,20 @@ interface DestinationDetailDto {
       }
     }
 
+    .map-frame-wrap {
+      border-radius: 0.85rem;
+      overflow: hidden;
+      border: 1px solid var(--color-border);
+      height: 360px;
+
+      iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        display: block;
+      }
+    }
+
     @media (max-width: 820px) {
       .detail-overview {
         grid-template-columns: 1fr;
@@ -279,13 +320,40 @@ interface DestinationDetailDto {
 })
 export class DestinationDetail implements OnInit {
   private readonly route = inject(ActivatedRoute);
-  private readonly api = inject(ApiService);
+  protected readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
 
   protected readonly destination = signal<DestinationDetailDto | null>(null);
   protected readonly isLoading = signal(true);
   protected readonly isWishlisted = signal(false);
   protected readonly toastMessage = signal<string | null>(null);
+
+  protected readonly mapPins = computed<SriLankaMapPin[]>(() => {
+    const dest = this.destination();
+    if (!dest || dest.latitude == null || dest.longitude == null) return [];
+    const lat = Number(dest.latitude);
+    const lng = Number(dest.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+    return [
+      {
+        id: dest.destinationId,
+        name: dest.name,
+        district: dest.district,
+        category: dest.category,
+        lat,
+        lng,
+        imageUrl: this.api.resolveImageUrl(dest.images[0]?.imageUrl, '/images/sigiriya.jpg'),
+      },
+    ];
+  });
+
+  protected readonly externalMapUrl = computed<string>(() => {
+    const dest = this.destination();
+    if (!dest || dest.latitude == null || dest.longitude == null) return 'https://www.openstreetmap.org';
+    const lat = Number(dest.latitude);
+    const lng = Number(dest.longitude);
+    return `https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lng.toFixed(5)}#map=13/${lat.toFixed(5)}/${lng.toFixed(5)}`;
+  });
 
   ngOnInit(): void {
     const id = Number(this.route.snapshot.paramMap.get('id'));

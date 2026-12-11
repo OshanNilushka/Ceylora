@@ -16,6 +16,10 @@ frontend/dist/
 frontend/.angular/
 backend/dist/
 
+# User-uploaded media (keep directory structure only)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
 # Logs & coverage
 *.log
 npm-debug.log*

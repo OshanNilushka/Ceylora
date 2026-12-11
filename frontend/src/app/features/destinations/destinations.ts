@@ -1,7 +1,12 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
+import { Pagination, type PaginationMeta } from '../../shared/components/pagination/pagination';
+import {
+  SriLankaMap,
+  type SriLankaMapPin,
+} from '../../shared/components/sri-lanka-map/sri-lanka-map';
 
 interface ApiDestination {
   destinationId: number;
@@ -16,7 +21,7 @@ interface ApiDestination {
 
 @Component({
   selector: 'app-destinations',
-  imports: [RouterLink],
+  imports: [RouterLink, Pagination, SriLankaMap],
   template: `
     <section class="page-banner">
       <img
@@ -57,8 +62,33 @@ interface ApiDestination {
               {{ cat }}
             </button>
           }
+          <button
+            type="button"
+            class="pill pill--map"
+            [class.pill--active]="showMap()"
+            (click)="showMap.set(!showMap())"
+          >
+            {{ showMap() ? 'Hide Island Map' : 'Show Interactive Sri Lanka Map' }}
+          </button>
         </div>
       </div>
+
+      @if (showMap() && mapPins().length > 0) {
+        <div class="map-explorer">
+          <div class="map-explorer__head">
+            <div>
+              <strong>Interactive Sri Lanka Destinations Map (Leaflet · OpenStreetMap)</strong>
+              <p>Click any pin to preview the destination and open its full travel guide.</p>
+            </div>
+            <span class="map-explorer__count">{{ mapPins().length }} Pinned Destinations</span>
+          </div>
+          <app-sri-lanka-map
+            [pins]="mapPins()"
+            height="410px"
+            [showLinkButton]="true"
+          />
+        </div>
+      }
 
       @if (toastMessage()) {
         <div class="dash-toast" role="status">{{ toastMessage() }}</div>
@@ -73,7 +103,7 @@ interface ApiDestination {
               <div class="dest-card__media">
                 <a [routerLink]="['/destinations', dest.destinationId]">
                   <img
-                    [src]="dest.images[0]?.imageUrl || '/images/sigiriya.jpg'"
+                    [src]="api.resolveImageUrl(dest.images[0]?.imageUrl, '/images/sigiriya.jpg')"
                     [alt]="dest.images[0]?.altText || dest.name"
                     loading="lazy"
                   />
@@ -108,6 +138,17 @@ interface ApiDestination {
             <p class="empty-state">No published destinations matched your search.</p>
           }
         </div>
+
+        <app-pagination
+          [page]="meta().page"
+          [limit]="meta().limit"
+          [total]="meta().total"
+          [totalPages]="meta().totalPages"
+          [hasPrev]="meta().hasPrev"
+          [hasNext]="meta().hasNext"
+          (pageChange)="onPageChange($event)"
+          (limitChange)="onLimitChange($event)"
+        />
       }
     </section>
   `,
@@ -205,6 +246,50 @@ interface ApiDestination {
         border-color: var(--color-primary);
         color: #ffffff;
       }
+    }
+
+    .pill--map {
+      margin-left: auto;
+      border-color: var(--color-primary);
+      color: var(--color-primary-dark);
+    }
+
+    .map-explorer {
+      margin-bottom: 2rem;
+      padding: 1.15rem;
+      border-radius: 1rem;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      box-shadow: 0 10px 26px rgba(10, 70, 77, 0.08);
+    }
+
+    .map-explorer__head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.85rem;
+
+      strong {
+        color: var(--color-primary-dark);
+        font-size: 0.98rem;
+      }
+
+      p {
+        margin: 0.15rem 0 0;
+        font-size: 0.82rem;
+        color: var(--color-text-muted);
+      }
+    }
+
+    .map-explorer__count {
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 0.25rem 0.7rem;
+      border-radius: 999px;
+      background: #e6f2f2;
+      color: var(--color-primary-dark);
     }
 
     .gallery-grid {
@@ -325,7 +410,7 @@ interface ApiDestination {
   `,
 })
 export class Destinations implements OnInit {
-  private readonly api = inject(ApiService);
+  protected readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
 
   protected readonly categories = [
@@ -340,9 +425,35 @@ export class Destinations implements OnInit {
   protected readonly destinations = signal<ApiDestination[]>([]);
   protected readonly searchQuery = signal('');
   protected readonly selectedCategory = signal('All');
+  protected readonly page = signal(1);
+  protected readonly limit = signal(6);
+  protected readonly meta = signal<PaginationMeta>({
+    page: 1,
+    limit: 6,
+    total: 0,
+    totalPages: 1,
+    hasNext: false,
+    hasPrev: false,
+  });
   protected readonly isLoading = signal(true);
+  protected readonly showMap = signal(true);
   protected readonly savedIds = signal<number[]>([]);
   protected readonly toastMessage = signal<string | null>(null);
+
+  protected readonly mapPins = computed<SriLankaMapPin[]>(() =>
+    this.destinations()
+      .filter((d) => d.latitude != null && d.longitude != null)
+      .map((d) => ({
+        id: d.destinationId,
+        name: d.name,
+        district: d.district,
+        category: d.category,
+        lat: Number(d.latitude),
+        lng: Number(d.longitude),
+        imageUrl: this.api.resolveImageUrl(d.images[0]?.imageUrl, '/images/sigiriya.jpg'),
+      }))
+      .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+  );
 
   ngOnInit(): void {
     this.loadDestinations();
@@ -355,11 +466,24 @@ export class Destinations implements OnInit {
 
   protected onSearchSubmit(event: Event): void {
     event.preventDefault();
+    this.page.set(1);
     this.loadDestinations();
   }
 
   protected selectCategory(category: string): void {
     this.selectedCategory.set(category);
+    this.page.set(1);
+    this.loadDestinations();
+  }
+
+  protected onPageChange(nextPage: number): void {
+    this.page.set(nextPage);
+    this.loadDestinations();
+  }
+
+  protected onLimitChange(nextLimit: number): void {
+    this.limit.set(nextLimit);
+    this.page.set(1);
     this.loadDestinations();
   }
 
@@ -384,13 +508,19 @@ export class Destinations implements OnInit {
 
   private loadDestinations(): void {
     this.isLoading.set(true);
-    const params: Record<string, string> = {};
+    const params: Record<string, string | number> = {
+      page: this.page(),
+      limit: this.limit(),
+    };
     if (this.searchQuery().trim()) params['q'] = this.searchQuery().trim();
     if (this.selectedCategory() !== 'All') params['category'] = this.selectedCategory();
 
     this.api.get<ApiDestination[]>('/destinations', params).subscribe({
       next: (res) => {
         this.destinations.set(res.data ?? []);
+        if (res.meta) {
+          this.meta.set(res.meta as PaginationMeta);
+        }
         this.isLoading.set(false);
       },
       error: () => {

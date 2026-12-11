@@ -1,7 +1,7 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 
 @Component({
@@ -10,10 +10,11 @@ import { AuthService } from '../../../core/services/auth.service';
   templateUrl: './login.html',
   styleUrl: './login.scss',
 })
-export class Login {
+export class Login implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly showPassword = signal(false);
   protected readonly isSubmitting = signal(false);
@@ -23,6 +24,12 @@ export class Login {
     email: ['', [Validators.required, Validators.email]],
     password: ['', [Validators.required, Validators.minLength(6)]],
   });
+
+  ngOnInit(): void {
+    if (this.route.snapshot.queryParamMap.get('reason') === 'session-expired') {
+      this.errorMessage.set('Your session has expired. Please sign in again.');
+    }
+  }
 
   protected onSubmit(): void {
     this.errorMessage.set(null);
@@ -49,10 +56,21 @@ export class Login {
           );
           return;
         }
-        const serverMsg =
-          (err.error as { message?: string } | null)?.message ??
-          'Login failed. Please check your email and password.';
-        this.errorMessage.set(serverMsg);
+        const apiMessage =
+          typeof err.error === 'object' && err.error !== null && 'message' in err.error
+            ? (err.error as { message?: string }).message
+            : undefined;
+
+        if (!apiMessage && err.status === 404) {
+          this.errorMessage.set(
+            'Login API endpoint not reachable (HTTP 404). Make sure the backend is running on port 5000 and restart ng serve if needed.'
+          );
+          return;
+        }
+
+        this.errorMessage.set(
+          apiMessage ?? 'Login failed. Please check your email and password.'
+        );
       },
     });
   }

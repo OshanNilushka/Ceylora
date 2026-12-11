@@ -338,6 +338,7 @@ export class DashboardLayout {
       default:
         return [
           { id: 'overview', label: 'Overview & Stats' },
+          { id: 'explore', label: 'Explore & Book' },
           { id: 'bookings', label: 'My Bookings' },
           { id: 'wishlists', label: 'Saved Wishlists' },
         ];

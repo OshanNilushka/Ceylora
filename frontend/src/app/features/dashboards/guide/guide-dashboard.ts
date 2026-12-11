@@ -4,6 +4,11 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ApiService } from '../../../core/services/api.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { StatusBadge } from '../../../shared/components/status-badge/status-badge';
+import { BookingTimeline } from '../../../shared/components/booking-timeline/booking-timeline';
+import {
+  ImageUpload,
+  type ImagePresetOption,
+} from '../../../shared/components/image-upload/image-upload';
 
 interface GuideProfileDto {
   guideId: number;
@@ -12,15 +17,19 @@ interface GuideProfileDto {
   experience: string;
   serviceArea: string;
   dailyRate: string | number;
+  profileImage?: string | null;
   approvalStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
 }
 
 interface GuideTourDto {
   tourId: number;
   title: string;
+  description: string;
   duration: string;
   price: string | number;
   capacity: number;
+  meetingDetails?: string | null;
+  imageUrl?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   destination: {
     name: string;
@@ -44,7 +53,7 @@ interface GuideBookingDto {
 
 @Component({
   selector: 'app-guide-dashboard',
-  imports: [StatusBadge, DatePipe],
+  imports: [StatusBadge, BookingTimeline, ImageUpload, DatePipe],
   template: `
     <section id="overview" class="dash-hero">
       <img
@@ -155,6 +164,13 @@ interface GuideBookingDto {
             (input)="bio.set($any($event.target).value)"
             required
           ></textarea>
+          <app-image-upload
+            label="Guide Profile Photo"
+            [value]="profileImage()"
+            fallbackImage="/images/local-guide-tour.jpg"
+            [presets]="guidePresets"
+            (valueChange)="profileImage.set($event)"
+          />
           <div class="dash-btn-row">
             <button type="submit" class="dash-btn dash-btn--approve">Save Guide Profile</button>
           </div>
@@ -219,6 +235,13 @@ interface GuideBookingDto {
             (input)="newTourDescription.set($any($event.target).value)"
             required
           ></textarea>
+          <app-image-upload
+            label="Tour Cover Photo"
+            [value]="newTourImage()"
+            fallbackImage="/images/ella-nine-arches.jpg"
+            [presets]="tourPresets"
+            (valueChange)="newTourImage.set($event)"
+          />
           <div class="dash-btn-row">
             <button type="submit" class="dash-btn dash-btn--approve">Submit for Approval</button>
           </div>
@@ -234,7 +257,7 @@ interface GuideBookingDto {
       <div class="booking-list">
         @for (item of enquiries(); track item.bookingReference) {
           <article class="booking-row">
-            <img [src]="item.imageUrl" [alt]="item.title" class="booking-row__thumb" />
+            <img [src]="api.resolveImageUrl(item.imageUrl, '/images/local-guide-tour.jpg')" [alt]="item.title" class="booking-row__thumb" />
             <div class="booking-row__info">
               <span class="booking-row__ref">
                 {{ item.bookingReference }} · {{ item.serviceType }} · {{ item.customerName }}
@@ -245,8 +268,15 @@ interface GuideBookingDto {
             <div class="booking-row__side">
               <app-status-badge [status]="item.status" />
               <strong>LKR {{ item.totalAmount.toLocaleString() }}</strong>
-              @if (item.status === 'PENDING') {
-                <div class="dash-btn-row">
+              <div class="dash-btn-row">
+                <button
+                  type="button"
+                  class="dash-btn"
+                  (click)="historyRef.set(historyRef() === item.bookingReference ? null : item.bookingReference)"
+                >
+                  {{ historyRef() === item.bookingReference ? 'Hide History' : 'History' }}
+                </button>
+                @if (item.status === 'PENDING') {
                   <button
                     type="button"
                     class="dash-btn dash-btn--approve"
@@ -261,18 +291,21 @@ interface GuideBookingDto {
                   >
                     Reject
                   </button>
-                </div>
-              } @else if (item.status === 'CONFIRMED') {
-                <button
-                  type="button"
-                  class="dash-btn"
-                  (click)="updateBooking(item.bookingReference, 'COMPLETED')"
-                >
-                  Mark Completed
-                </button>
-              }
+                } @else if (item.status === 'CONFIRMED') {
+                  <button
+                    type="button"
+                    class="dash-btn"
+                    (click)="updateBooking(item.bookingReference, 'COMPLETED')"
+                  >
+                    Mark Completed
+                  </button>
+                }
+              </div>
             </div>
           </article>
+          @if (historyRef() === item.bookingReference) {
+            <app-booking-timeline [bookingReference]="item.bookingReference" />
+          }
         } @empty {
           <p>No guide or tour booking requests received yet.</p>
         }
@@ -289,7 +322,7 @@ interface GuideBookingDto {
           <article class="dash-card">
             <div class="dash-card__media">
               <img
-                [src]="tour.destination.images[0]?.imageUrl || '/images/ella-nine-arches.jpg'"
+                [src]="api.resolveImageUrl(tour.imageUrl || tour.destination.images[0]?.imageUrl, '/images/ella-nine-arches.jpg')"
                 [alt]="tour.title"
                 loading="lazy"
               />
@@ -300,8 +333,72 @@ interface GuideBookingDto {
               <p>{{ tour.destination.name }} · Capacity: {{ tour.capacity }} guests</p>
               <div class="dash-card__footer">
                 <strong>LKR {{ (+tour.price).toLocaleString() }} / guest</strong>
-                <app-status-badge [status]="tour.status" />
+                <div class="dash-btn-row">
+                  <app-status-badge [status]="tour.status" />
+                  <button type="button" class="dash-btn" (click)="startEditTour(tour)">
+                    {{ editingTourId() === tour.tourId ? 'Close' : 'Edit' }}
+                  </button>
+                </div>
               </div>
+
+              @if (editingTourId() === tour.tourId) {
+                <form class="dash-inline-form" (submit)="saveTourEdit(tour.tourId, $event)">
+                  <input
+                    type="text"
+                    placeholder="Tour Title"
+                    [value]="editTourTitle()"
+                    (input)="editTourTitle.set($any($event.target).value)"
+                    required
+                  />
+                  <div class="dash-form-row">
+                    <input
+                      type="text"
+                      placeholder="Duration"
+                      [value]="editTourDuration()"
+                      (input)="editTourDuration.set($any($event.target).value)"
+                      required
+                    />
+                    <input
+                      type="number"
+                      min="1000"
+                      placeholder="Price (LKR)"
+                      [value]="editTourPrice()"
+                      (input)="editTourPrice.set(+$any($event.target).value)"
+                      required
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      max="50"
+                      placeholder="Capacity"
+                      [value]="editTourCapacity()"
+                      (input)="editTourCapacity.set(+$any($event.target).value)"
+                      required
+                    />
+                  </div>
+                  <textarea
+                    rows="2"
+                    placeholder="Tour description..."
+                    [value]="editTourDescription()"
+                    (input)="editTourDescription.set($any($event.target).value)"
+                    minlength="10"
+                    required
+                  ></textarea>
+                  <app-image-upload
+                    label="Update Tour Photo"
+                    [value]="editTourImage()"
+                    fallbackImage="/images/ella-nine-arches.jpg"
+                    [presets]="tourPresets"
+                    (valueChange)="editTourImage.set($event)"
+                  />
+                  <div class="dash-btn-row">
+                    <button type="submit" class="dash-btn dash-btn--approve">Save Tour</button>
+                    <button type="button" class="dash-btn" (click)="editingTourId.set(null)">
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              }
             </div>
           </article>
         } @empty {
@@ -362,8 +459,22 @@ interface GuideBookingDto {
   `,
 })
 export class GuideDashboard implements OnInit {
-  private readonly api = inject(ApiService);
+  protected readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
+
+  protected readonly guidePresets: ImagePresetOption[] = [
+    { label: 'Local Guide Tea Trail', url: '/images/local-guide-tour.jpg' },
+    { label: 'Kandy Cultural Walk', url: '/images/kandy-temple-lake.jpg' },
+    { label: 'Sigiriya Summit', url: '/images/sigiriya.jpg' },
+  ];
+
+  protected readonly tourPresets: ImagePresetOption[] = [
+    { label: 'Ella Nine Arches', url: '/images/ella-nine-arches.jpg' },
+    { label: 'Sigiriya Sunrise Climb', url: '/images/sigiriya.jpg' },
+    { label: 'Yala Wildlife Safari', url: '/images/yala-safari.jpg' },
+    { label: 'Galle Fort Sunset Walk', url: '/images/galle-fort.jpg' },
+    { label: 'Nuwara Eliya Tea Trail', url: '/images/nuwara-eliya-tea.jpg' },
+  ];
 
   protected readonly profile = signal<GuideProfileDto | null>(null);
   protected readonly routeGallery = [
@@ -400,6 +511,7 @@ export class GuideDashboard implements OnInit {
   protected readonly showProfileForm = signal(false);
   protected readonly toastMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly historyRef = signal<string | null>(null);
 
   // Profile fields
   protected readonly bio = signal('');
@@ -407,6 +519,7 @@ export class GuideDashboard implements OnInit {
   protected readonly experience = signal('');
   protected readonly dailyRate = signal(15000);
   protected readonly languagesText = signal('English, Sinhala');
+  protected readonly profileImage = signal('/images/local-guide-tour.jpg');
 
   // New tour fields
   protected readonly newTourDestId = signal(1);
@@ -415,6 +528,16 @@ export class GuideDashboard implements OnInit {
   protected readonly newTourPrice = signal(18000);
   protected readonly newTourCapacity = signal(6);
   protected readonly newTourDescription = signal('');
+  protected readonly newTourImage = signal('/images/ella-nine-arches.jpg');
+
+  // Inline edit tour state
+  protected readonly editingTourId = signal<number | null>(null);
+  protected readonly editTourTitle = signal('');
+  protected readonly editTourDuration = signal('');
+  protected readonly editTourPrice = signal(15000);
+  protected readonly editTourCapacity = signal(6);
+  protected readonly editTourDescription = signal('');
+  protected readonly editTourImage = signal('');
 
   protected readonly approvedToursCount = computed(
     () => this.tours().filter((t) => t.status === 'APPROVED').length
@@ -445,6 +568,7 @@ export class GuideDashboard implements OnInit {
         experience: this.experience(),
         dailyRate: this.dailyRate(),
         languages,
+        profileImage: this.profileImage() || undefined,
       })
       .subscribe({
         next: (res) => {
@@ -471,12 +595,14 @@ export class GuideDashboard implements OnInit {
         price: this.newTourPrice(),
         capacity: this.newTourCapacity(),
         description: this.newTourDescription(),
+        imageUrl: this.newTourImage() || undefined,
       })
       .subscribe({
         next: (res) => {
           this.showNewTour.set(false);
           this.newTourTitle.set('');
           this.newTourDescription.set('');
+          this.newTourImage.set('/images/ella-nine-arches.jpg');
           this.toastMessage.set(res.message);
           this.loadAll();
         },
@@ -503,6 +629,46 @@ export class GuideDashboard implements OnInit {
     });
   }
 
+  protected startEditTour(tour: GuideTourDto): void {
+    if (this.editingTourId() === tour.tourId) {
+      this.editingTourId.set(null);
+      return;
+    }
+    this.editingTourId.set(tour.tourId);
+    this.editTourTitle.set(tour.title);
+    this.editTourDuration.set(tour.duration);
+    this.editTourPrice.set(Number(tour.price));
+    this.editTourCapacity.set(tour.capacity);
+    this.editTourDescription.set(tour.description);
+    this.editTourImage.set(tour.imageUrl ?? tour.destination.images[0]?.imageUrl ?? '');
+  }
+
+  protected saveTourEdit(tourId: number, event: Event): void {
+    event.preventDefault();
+    this.errorMessage.set(null);
+    this.api
+      .patch(`/tours/${tourId}`, {
+        title: this.editTourTitle(),
+        duration: this.editTourDuration(),
+        price: this.editTourPrice(),
+        capacity: this.editTourCapacity(),
+        description: this.editTourDescription(),
+        imageUrl: this.editTourImage() || null,
+      })
+      .subscribe({
+        next: () => {
+          this.editingTourId.set(null);
+          this.toastMessage.set('Tour package updated in PostgreSQL.');
+          this.loadAll();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.errorMessage.set(
+            (err.error as { message?: string } | null)?.message ?? 'Could not update tour.'
+          );
+        },
+      });
+  }
+
   private loadAll(): void {
     this.api.get<GuideProfileDto | null>('/guides/me').subscribe({
       next: (res) => {
@@ -513,6 +679,7 @@ export class GuideDashboard implements OnInit {
           this.experience.set(res.data.experience);
           this.dailyRate.set(Number(res.data.dailyRate));
           this.languagesText.set(res.data.languages.join(', '));
+          this.profileImage.set(res.data.profileImage || '/images/local-guide-tour.jpg');
         }
       },
     });

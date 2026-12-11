@@ -339,6 +339,24 @@
             },
             "url": "{{baseUrl}}/admin/reviews/1/moderation"
           }
+        },
+        {
+          "name": "Provider / Admin: Upload Listing Photo (multer)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/uploads/image"
+          }
         }
       ]
     }

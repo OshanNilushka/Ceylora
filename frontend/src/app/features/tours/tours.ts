@@ -3,6 +3,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
+import {
+  ServiceReviews,
+  type PublicReviewDto,
+} from '../../shared/components/service-reviews/service-reviews';
+import { Pagination, type PaginationMeta } from '../../shared/components/pagination/pagination';
 
 interface ApiTour {
   tourId: number;
@@ -12,6 +17,7 @@ interface ApiTour {
   price: string | number;
   capacity: number;
   meetingDetails?: string;
+  imageUrl?: string | null;
   destination: {
     name: string;
     district: string;
@@ -24,7 +30,7 @@ interface ApiTour {
 
 @Component({
   selector: 'app-tours',
-  imports: [RouterLink],
+  imports: [RouterLink, ServiceReviews, Pagination],
   template: `
     <section class="page-banner">
       <img
@@ -61,7 +67,7 @@ interface ApiTour {
             <article class="listing-card">
               <div class="listing-card__media">
                 <img
-                  [src]="tour.destination.images[0]?.imageUrl || '/images/sigiriya.jpg'"
+                  [src]="api.resolveImageUrl(tour.imageUrl || tour.destination.images[0]?.imageUrl, '/images/sigiriya.jpg')"
                   [alt]="tour.title"
                   loading="lazy"
                 />
@@ -113,12 +119,26 @@ interface ApiTour {
                     }
                   </form>
                 }
+
+                <app-service-reviews [reviews]="reviewsForTour(tour.tourId)" />
               </div>
             </article>
           } @empty {
             <p>No approved tours are available yet.</p>
           }
         </div>
+
+        <app-pagination
+          [page]="meta().page"
+          [limit]="meta().limit"
+          [total]="meta().total"
+          [totalPages]="meta().totalPages"
+          [hasPrev]="meta().hasPrev"
+          [hasNext]="meta().hasNext"
+          [pageSizeOptions]="[2, 6, 12]"
+          (pageChange)="onPageChange($event)"
+          (limitChange)="onLimitChange($event)"
+        />
       }
     </section>
   `,
@@ -268,10 +288,21 @@ interface ApiTour {
   `,
 })
 export class Tours implements OnInit {
-  private readonly api = inject(ApiService);
+  protected readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
 
   protected readonly tours = signal<ApiTour[]>([]);
+  protected readonly tourReviews = signal<PublicReviewDto[]>([]);
+  protected readonly page = signal(1);
+  protected readonly limit = signal(6);
+  protected readonly meta = signal<PaginationMeta>({
+    page: 1,
+    limit: 6,
+    total: 0,
+    totalPages: 1,
+    hasNext: false,
+    hasPrev: false,
+  });
   protected readonly isLoading = signal(true);
   protected readonly activeTourId = signal<number | null>(null);
   protected readonly tourDate = signal('2026-12-24');
@@ -280,9 +311,32 @@ export class Tours implements OnInit {
   protected readonly errorMessage = signal<string | null>(null);
 
   ngOnInit(): void {
-    this.api.get<ApiTour[]>('/tours').subscribe({
+    this.loadTours();
+
+    this.api.get<PublicReviewDto[]>('/reviews', { serviceType: 'TOUR' }).subscribe({
+      next: (res) => this.tourReviews.set(res.data ?? []),
+    });
+  }
+
+  protected onPageChange(nextPage: number): void {
+    this.page.set(nextPage);
+    this.loadTours();
+  }
+
+  protected onLimitChange(nextLimit: number): void {
+    this.limit.set(nextLimit);
+    this.page.set(1);
+    this.loadTours();
+  }
+
+  private loadTours(): void {
+    this.isLoading.set(true);
+    this.api.get<ApiTour[]>('/tours', { page: this.page(), limit: this.limit() }).subscribe({
       next: (res) => {
         this.tours.set(res.data ?? []);
+        if (res.meta) {
+          this.meta.set(res.meta as PaginationMeta);
+        }
         this.isLoading.set(false);
       },
       error: () => {
@@ -290,6 +344,10 @@ export class Tours implements OnInit {
         this.errorMessage.set('Could not load tour packages from the backend API.');
       },
     });
+  }
+
+  protected reviewsForTour(tourId: number): PublicReviewDto[] {
+    return this.tourReviews().filter((r) => r.serviceId === tourId);
   }
 
   protected submitTourBooking(tourId: number, event: Event): void {

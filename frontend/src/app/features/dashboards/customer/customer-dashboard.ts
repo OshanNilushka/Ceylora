@@ -5,6 +5,9 @@ import { RouterLink } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { StatusBadge } from '../../../shared/components/status-badge/status-badge';
+import { BookingTimeline } from '../../../shared/components/booking-timeline/booking-timeline';
+
+type ExploreTab = 'hotels' | 'tours' | 'guides' | 'destinations';
 
 interface LiveCustomerBooking {
   bookingReference: string;
@@ -33,9 +36,67 @@ interface LiveWishlistItem {
   };
 }
 
+interface LiveHotelItem {
+  hotelId: number;
+  name: string;
+  description: string;
+  address: string;
+  imageUrl?: string | null;
+  destination: {
+    name: string;
+    district: string;
+    images: { imageUrl: string; altText?: string }[];
+  };
+  rooms: {
+    roomId: number;
+    roomType: string;
+    capacity: number;
+    pricePerNight: string | number;
+    facilities: string[];
+  }[];
+}
+
+interface LiveTourItem {
+  tourId: number;
+  title: string;
+  description: string;
+  duration: string;
+  price: string | number;
+  capacity: number;
+  imageUrl?: string | null;
+  destination: {
+    name: string;
+    district: string;
+    images: { imageUrl: string }[];
+  };
+  guide: {
+    user: { fullName: string };
+  };
+}
+
+interface LiveGuideItem {
+  guideId: number;
+  bio: string;
+  languages: string[];
+  experience: string;
+  serviceArea: string;
+  dailyRate: string | number;
+  profileImage?: string | null;
+  user: { fullName: string };
+}
+
+interface LiveDestinationItem {
+  destinationId: number;
+  name: string;
+  description: string;
+  district: string;
+  category: string;
+  images: { imageUrl: string; altText?: string }[];
+}
+
 @Component({
   selector: 'app-customer-dashboard',
-  imports: [RouterLink, StatusBadge, DatePipe],
+  imports: [RouterLink, StatusBadge, BookingTimeline, DatePipe],
   template: `
     <section id="overview" class="dash-hero">
       <img
@@ -45,16 +106,20 @@ interface LiveWishlistItem {
       />
       <div class="dash-hero__scrim"></div>
       <div class="dash-hero__content">
-        <p class="dash-hero__eyebrow">Tourist / Customer Workspace</p>
+        <p class="dash-hero__eyebrow">Tourist / Customer All-in-One Travel Hub</p>
         <h1>Welcome back, {{ auth.currentUser()?.fullName || 'Traveller' }}</h1>
         <p>
-          Track live hotel, tour, and local guide booking statuses directly from PostgreSQL, cancel
-          active requests, and review completed Sri Lankan experiences.
+          Explore approved Sri Lankan hotels, tours, local guides, and destinations — book directly,
+          track live statuses, manage wishlists, and submit reviews all in one dashboard.
         </p>
       </div>
       <div class="dash-hero__actions">
-        <a routerLink="/hotels" class="btn btn--white-pill">Book a Hotel &rarr;</a>
-        <a routerLink="/tours" class="btn btn--outline">Browse Tours</a>
+        <button type="button" class="btn btn--white-pill" (click)="jumpToExplore('hotels')">
+          Browse Hotels &rarr;
+        </button>
+        <button type="button" class="btn btn--outline" (click)="jumpToExplore('tours')">
+          Tours &amp; Guides
+        </button>
       </div>
     </section>
 
@@ -69,25 +134,334 @@ interface LiveWishlistItem {
 
     <section class="kpi-grid">
       <div class="kpi-card">
+        <span>Approved Hotels</span>
+        <strong>{{ hotels().length }}</strong>
+        <small>Ready to book right here</small>
+      </div>
+      <div class="kpi-card">
         <span>My Bookings</span>
         <strong>{{ bookings().length }}</strong>
-        <small>Live PostgreSQL records</small>
+        <small>{{ confirmedCount() }} confirmed · {{ pendingCount() }} pending</small>
       </div>
       <div class="kpi-card">
-        <span>Confirmed Trips</span>
-        <strong>{{ confirmedCount() }}</strong>
-        <small>Approved by providers</small>
-      </div>
-      <div class="kpi-card">
-        <span>Pending Requests</span>
-        <strong>{{ pendingCount() }}</strong>
-        <small>Awaiting provider response</small>
+        <span>Tours &amp; Guides</span>
+        <strong>{{ tours().length + guides().length }}</strong>
+        <small>{{ tours().length }} tours · {{ guides().length }} guides</small>
       </div>
       <div class="kpi-card">
         <span>Saved Wishlists</span>
         <strong>{{ wishlists().length }}</strong>
-        <small>Favourite destinations</small>
+        <small>{{ destinations().length }} live destinations</small>
       </div>
+    </section>
+
+    <section id="explore" class="dash-panel">
+      <div class="dash-panel__head">
+        <div>
+          <h2>Explore &amp; Book Sri Lanka (Live Catalog)</h2>
+          <p class="sub-hint">
+            All Admin-approved hotels, tour packages, local guides, and published destinations in one place.
+          </p>
+        </div>
+        <div class="explore-controls">
+          <input
+            type="search"
+            class="explore-search"
+            placeholder="Filter by city, hotel, tour, or guide..."
+            [value]="exploreQuery()"
+            (input)="exploreQuery.set($any($event.target).value)"
+            aria-label="Filter live catalog"
+          />
+          <button type="button" class="dash-btn" (click)="loadCatalog()">Refresh</button>
+        </div>
+      </div>
+
+      <div class="dash-tabs" style="margin-bottom: 1.25rem" role="tablist" aria-label="Explore catalog tabs">
+        <button
+          type="button"
+          [class.active]="exploreTab() === 'hotels'"
+          (click)="exploreTab.set('hotels')"
+        >
+          Hotels ({{ filteredHotels().length }})
+        </button>
+        <button
+          type="button"
+          [class.active]="exploreTab() === 'tours'"
+          (click)="exploreTab.set('tours')"
+        >
+          Tour Packages ({{ filteredTours().length }})
+        </button>
+        <button
+          type="button"
+          [class.active]="exploreTab() === 'guides'"
+          (click)="exploreTab.set('guides')"
+        >
+          Local Guides ({{ filteredGuides().length }})
+        </button>
+        <button
+          type="button"
+          [class.active]="exploreTab() === 'destinations'"
+          (click)="exploreTab.set('destinations')"
+        >
+          Destinations ({{ filteredDestinations().length }})
+        </button>
+      </div>
+
+      @if (exploreTab() === 'hotels') {
+        <div class="dash-photo-grid">
+          @for (hotel of filteredHotels(); track hotel.hotelId) {
+            <article class="dash-card">
+              <div class="dash-card__media">
+                <img
+                  [src]="api.resolveImageUrl(hotel.imageUrl || hotel.destination.images[0]?.imageUrl, '/images/boutique-hotel.jpg')"
+                  [alt]="hotel.name"
+                  loading="lazy"
+                />
+                <span class="dash-card__badge">{{ hotel.destination.district }} District</span>
+              </div>
+              <div class="dash-card__body">
+                <h3>{{ hotel.name }}</h3>
+                <p>{{ hotel.destination.name }} · {{ hotel.address }}</p>
+                <p class="card-desc">{{ hotel.description }}</p>
+
+                <div class="mini-rooms">
+                  @for (room of hotel.rooms; track room.roomId) {
+                    <div class="mini-room">
+                      <div>
+                        <strong>{{ room.roomType }}</strong>
+                        <small>
+                          LKR {{ (+room.pricePerNight).toLocaleString() }}/night · Max {{ room.capacity }}
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        class="dash-btn dash-btn--approve"
+                        (click)="toggleHotelRoomForm(room.roomId)"
+                      >
+                        {{ activeRoomId() === room.roomId ? 'Close' : 'Book Room' }}
+                      </button>
+                    </div>
+
+                    @if (activeRoomId() === room.roomId) {
+                      <form class="dash-inline-form" (submit)="bookHotelRoom(room.roomId, $event)">
+                        <div class="dash-form-row">
+                          <label class="mini-field">
+                            <span>Check-in</span>
+                            <input
+                              type="date"
+                              [value]="hotelCheckIn()"
+                              (input)="hotelCheckIn.set($any($event.target).value)"
+                              required
+                            />
+                          </label>
+                          <label class="mini-field">
+                            <span>Check-out</span>
+                            <input
+                              type="date"
+                              [value]="hotelCheckOut()"
+                              (input)="hotelCheckOut.set($any($event.target).value)"
+                              required
+                            />
+                          </label>
+                          <label class="mini-field">
+                            <span>Guests (max {{ room.capacity }})</span>
+                            <input
+                              type="number"
+                              min="1"
+                              [max]="room.capacity"
+                              [value]="hotelGuests()"
+                              (input)="hotelGuests.set(+$any($event.target).value)"
+                              required
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="submit"
+                          class="dash-btn dash-btn--approve"
+                          [disabled]="isBooking()"
+                        >
+                          {{ isBooking() ? 'Submitting...' : 'Confirm Booking Request' }}
+                        </button>
+                      </form>
+                    }
+                  } @empty {
+                    <p class="muted-note">Approved stay · Rooms will be listed by the hotel shortly.</p>
+                  }
+                </div>
+              </div>
+            </article>
+          } @empty {
+            <p>No approved hotels matched your filter yet.</p>
+          }
+        </div>
+      }
+
+      @if (exploreTab() === 'tours') {
+        <div class="dash-photo-grid">
+          @for (tour of filteredTours(); track tour.tourId) {
+            <article class="dash-card">
+              <div class="dash-card__media">
+                <img
+                  [src]="api.resolveImageUrl(tour.imageUrl || tour.destination.images[0]?.imageUrl, '/images/ella-nine-arches.jpg')"
+                  [alt]="tour.title"
+                  loading="lazy"
+                />
+                <span class="dash-card__badge">{{ tour.duration }}</span>
+              </div>
+              <div class="dash-card__body">
+                <h3>{{ tour.title }}</h3>
+                <p>{{ tour.destination.name }} · Guide: {{ tour.guide.user.fullName }}</p>
+                <p class="card-desc">{{ tour.description }}</p>
+                <div class="dash-card__footer">
+                  <strong>LKR {{ (+tour.price).toLocaleString() }} / guest</strong>
+                  <button
+                    type="button"
+                    class="dash-btn dash-btn--approve"
+                    (click)="activeTourId.set(activeTourId() === tour.tourId ? null : tour.tourId)"
+                  >
+                    {{ activeTourId() === tour.tourId ? 'Close' : 'Book Tour' }}
+                  </button>
+                </div>
+
+                @if (activeTourId() === tour.tourId) {
+                  <form class="dash-inline-form" (submit)="bookTour(tour.tourId, $event)">
+                    <div class="dash-form-row">
+                      <label class="mini-field">
+                        <span>Tour Date</span>
+                        <input
+                          type="date"
+                          [value]="tourDate()"
+                          (input)="tourDate.set($any($event.target).value)"
+                          required
+                        />
+                      </label>
+                      <label class="mini-field">
+                        <span>Guests (max {{ tour.capacity }})</span>
+                        <input
+                          type="number"
+                          min="1"
+                          [max]="tour.capacity"
+                          [value]="tourGuests()"
+                          (input)="tourGuests.set(+$any($event.target).value)"
+                          required
+                        />
+                      </label>
+                    </div>
+                    <button type="submit" class="dash-btn dash-btn--approve" [disabled]="isBooking()">
+                      {{ isBooking() ? 'Submitting...' : 'Submit Tour Request' }}
+                    </button>
+                  </form>
+                }
+              </div>
+            </article>
+          } @empty {
+            <p>No approved tour packages matched your filter.</p>
+          }
+        </div>
+      }
+
+      @if (exploreTab() === 'guides') {
+        <div class="dash-photo-grid">
+          @for (guide of filteredGuides(); track guide.guideId) {
+            <article class="dash-card">
+              <div class="dash-card__media">
+                <img
+                  [src]="api.resolveImageUrl(guide.profileImage, '/images/local-guide-tour.jpg')"
+                  [alt]="guide.user.fullName"
+                  loading="lazy"
+                />
+                <span class="dash-card__badge">{{ guide.experience }}</span>
+              </div>
+              <div class="dash-card__body">
+                <h3>{{ guide.user.fullName }}</h3>
+                <p>{{ guide.serviceArea }} · {{ guide.languages.join(', ') }}</p>
+                <p class="card-desc">{{ guide.bio }}</p>
+                <div class="dash-card__footer">
+                  <strong>LKR {{ (+guide.dailyRate).toLocaleString() }} / day</strong>
+                  <button
+                    type="button"
+                    class="dash-btn dash-btn--approve"
+                    (click)="activeGuideId.set(activeGuideId() === guide.guideId ? null : guide.guideId)"
+                  >
+                    {{ activeGuideId() === guide.guideId ? 'Close' : 'Request Guide' }}
+                  </button>
+                </div>
+
+                @if (activeGuideId() === guide.guideId) {
+                  <form class="dash-inline-form" (submit)="bookGuide(guide.guideId, $event)">
+                    <div class="dash-form-row">
+                      <label class="mini-field">
+                        <span>Booking Date</span>
+                        <input
+                          type="date"
+                          [value]="guideDate()"
+                          (input)="guideDate.set($any($event.target).value)"
+                          required
+                        />
+                      </label>
+                      <label class="mini-field">
+                        <span>Guests</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="15"
+                          [value]="guideGuests()"
+                          (input)="guideGuests.set(+$any($event.target).value)"
+                          required
+                        />
+                      </label>
+                    </div>
+                    <button type="submit" class="dash-btn dash-btn--approve" [disabled]="isBooking()">
+                      {{ isBooking() ? 'Submitting...' : 'Submit Guide Request' }}
+                    </button>
+                  </form>
+                }
+              </div>
+            </article>
+          } @empty {
+            <p>No approved local guides matched your filter.</p>
+          }
+        </div>
+      }
+
+      @if (exploreTab() === 'destinations') {
+        <div class="dash-photo-grid">
+          @for (dest of filteredDestinations(); track dest.destinationId) {
+            <article class="dash-card">
+              <div class="dash-card__media">
+                <img
+                  [src]="api.resolveImageUrl(dest.images[0]?.imageUrl, '/images/sigiriya.jpg')"
+                  [alt]="dest.name"
+                  loading="lazy"
+                />
+                <span class="dash-card__badge">{{ dest.category }}</span>
+              </div>
+              <div class="dash-card__body">
+                <h3>{{ dest.name }}</h3>
+                <p>{{ dest.district }} District</p>
+                <p class="card-desc">{{ dest.description }}</p>
+                <div class="dash-card__footer">
+                  <a [routerLink]="['/destinations', dest.destinationId]" class="section__link">
+                    Map &amp; Guide &rarr;
+                  </a>
+                  @if (auth.currentRole() === 'CUSTOMER') {
+                    <button
+                      type="button"
+                      class="dash-btn"
+                      [class.dash-btn--approve]="!isWishlisted(dest.destinationId)"
+                      (click)="toggleWishlist(dest.destinationId, dest.name)"
+                    >
+                      {{ isWishlisted(dest.destinationId) ? '♥ Saved' : '♡ Save' }}
+                    </button>
+                  }
+                </div>
+              </div>
+            </article>
+          } @empty {
+            <p>No published destinations matched your filter.</p>
+          }
+        </div>
+      }
     </section>
 
     <section id="bookings" class="dash-panel">
@@ -112,7 +486,11 @@ interface LiveWishlistItem {
         <div class="booking-list">
           @for (item of filteredBookings(); track item.bookingReference) {
             <article class="booking-row">
-              <img [src]="item.imageUrl" [alt]="item.title" class="booking-row__thumb" />
+              <img
+                [src]="api.resolveImageUrl(item.imageUrl, '/images/boutique-hotel.jpg')"
+                [alt]="item.title"
+                class="booking-row__thumb"
+              />
               <div class="booking-row__info">
                 <span class="booking-row__ref">
                   {{ item.bookingReference }} · {{ item.serviceType }}
@@ -131,6 +509,13 @@ interface LiveWishlistItem {
                 <app-status-badge [status]="item.status" />
                 <strong>LKR {{ item.totalAmount.toLocaleString() }}</strong>
                 <div class="dash-btn-row">
+                  <button
+                    type="button"
+                    class="dash-btn"
+                    (click)="toggleHistory(item.bookingReference)"
+                  >
+                    {{ historyRef() === item.bookingReference ? 'Hide History' : 'History' }}
+                  </button>
                   @if (item.status === 'PENDING' || item.status === 'CONFIRMED') {
                     <button
                       type="button"
@@ -155,6 +540,10 @@ interface LiveWishlistItem {
                 </div>
               </div>
             </article>
+
+            @if (historyRef() === item.bookingReference) {
+              <app-booking-timeline [bookingReference]="item.bookingReference" />
+            }
 
             @if (reviewingRef() === item.bookingReference) {
               <form class="dash-inline-form" (submit)="submitReview(item.bookingReference, $event)">
@@ -188,8 +577,8 @@ interface LiveWishlistItem {
             }
           } @empty {
             <p>
-              You have no bookings under this filter yet.
-              <a routerLink="/hotels">Explore approved Sri Lankan hotels &rarr;</a>
+              You have no bookings under this filter yet. Pick any hotel, tour, or guide above to
+              submit your first booking!
             </p>
           }
         </div>
@@ -199,7 +588,9 @@ interface LiveWishlistItem {
     <section id="wishlists" class="dash-panel">
       <div class="dash-panel__head">
         <h2>Saved Wishlists</h2>
-        <a routerLink="/destinations" class="section__link">Explore Destinations &rarr;</a>
+        <button type="button" class="dash-btn" (click)="jumpToExplore('destinations')">
+          Browse Destinations &rarr;
+        </button>
       </div>
 
       <div class="dash-photo-grid">
@@ -207,7 +598,7 @@ interface LiveWishlistItem {
           <article class="dash-card">
             <div class="dash-card__media">
               <img
-                [src]="item.destination.images[0]?.imageUrl || '/images/sigiriya.jpg'"
+                [src]="api.resolveImageUrl(item.destination.images[0]?.imageUrl, '/images/sigiriya.jpg')"
                 [alt]="item.destination.name"
                 loading="lazy"
               />
@@ -217,7 +608,9 @@ interface LiveWishlistItem {
               <h3>{{ item.destination.name }}</h3>
               <p>{{ item.destination.district }} District</p>
               <div class="dash-card__footer">
-                <a routerLink="/hotels" class="section__link">Find Hotels</a>
+                <a [routerLink]="['/destinations', item.destinationId]" class="section__link">
+                  Map &amp; Stays
+                </a>
                 <button
                   type="button"
                   class="dash-btn dash-btn--danger"
@@ -229,27 +622,7 @@ interface LiveWishlistItem {
             </div>
           </article>
         } @empty {
-          <p>No saved destinations yet — click any destination below to add to your trip!</p>
-        }
-      </div>
-    </section>
-
-    <section class="dash-panel">
-      <div class="dash-panel__head">
-        <h2>Discover Your Next Sri Lankan Escape</h2>
-        <a routerLink="/destinations" class="section__link">See all destinations &rarr;</a>
-      </div>
-      <div class="dash-gallery-strip">
-        @for (spot of inspirationPhotos; track spot.title) {
-          <a [routerLink]="spot.route" class="dash-photo-tile">
-            <img [src]="spot.imageUrl" [alt]="spot.title" loading="lazy" />
-            <div class="dash-photo-tile__scrim"></div>
-            <div class="dash-photo-tile__body">
-              <span>{{ spot.tag }}</span>
-              <strong>{{ spot.title }}</strong>
-              <small>{{ spot.subtitle }}</small>
-            </div>
-          </a>
+          <p>No saved destinations yet — click "♡ Save" in the Destinations tab above!</p>
         }
       </div>
     </section>
@@ -281,65 +654,133 @@ interface LiveWishlistItem {
       }
     </section>
   `,
+  styles: `
+    .sub-hint {
+      margin: 0.2rem 0 0;
+      font-size: 0.82rem;
+      color: var(--color-text-muted);
+    }
+
+    .explore-controls {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .explore-search {
+      min-width: 240px;
+      padding: 0.5rem 0.9rem;
+      border-radius: 999px;
+      border: 1px solid var(--color-border);
+      background: #ffffff;
+      font-size: 0.86rem;
+      color: var(--color-text);
+    }
+
+    .card-desc {
+      margin: 0.35rem 0 0.75rem;
+      font-size: 0.84rem;
+      color: var(--color-text-muted);
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .mini-rooms {
+      display: grid;
+      gap: 0.55rem;
+      margin-top: 0.5rem;
+      padding-top: 0.65rem;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .mini-room {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.55rem 0.7rem;
+      border-radius: 0.6rem;
+      background: #f5f9f9;
+      border: 1px solid var(--color-border);
+
+      strong {
+        display: block;
+        font-size: 0.84rem;
+        color: var(--color-primary-dark);
+      }
+
+      small {
+        font-size: 0.74rem;
+        color: var(--color-text-muted);
+      }
+    }
+
+    .mini-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      flex: 1;
+      min-width: 110px;
+
+      span {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--color-primary-dark);
+      }
+    }
+
+    .muted-note {
+      margin: 0;
+      font-size: 0.8rem;
+      font-style: italic;
+      color: var(--color-text-muted);
+    }
+  `,
 })
 export class CustomerDashboard implements OnInit {
-  private readonly api = inject(ApiService);
+  protected readonly api = inject(ApiService);
   protected readonly auth = inject(AuthService);
 
   protected readonly statusTabs = ['ALL', 'PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED'];
-  protected readonly inspirationPhotos = [
-    {
-      title: 'Kandy Temple & Lake',
-      subtitle: 'Sacred cultural heritage at twilight',
-      tag: 'Culture',
-      imageUrl: '/images/kandy-temple-lake.jpg',
-      route: '/destinations',
-    },
-    {
-      title: 'Nuwara Eliya Tea Hills',
-      subtitle: 'Misty estates & planter bungalows',
-      tag: 'Hill Country',
-      imageUrl: '/images/nuwara-eliya-tea.jpg',
-      route: '/tours',
-    },
-    {
-      title: 'Luxury Hillside Suites',
-      subtitle: 'Handcrafted teak villas & valley views',
-      tag: 'Boutique Stays',
-      imageUrl: '/images/luxury-villa-suite.jpg',
-      route: '/hotels',
-    },
-    {
-      title: 'Ceylon Veranda Dining',
-      subtitle: 'Hoppers, curries & pure Ceylon tea',
-      tag: 'Hospitality',
-      imageUrl: '/images/sri-lankan-cuisine.jpg',
-      route: '/hotels',
-    },
-    {
-      title: 'Mirissa Golden Coast',
-      subtitle: 'Sunset palms & ocean surf breaks',
-      tag: 'Beach',
-      imageUrl: '/images/mirissa-beach.jpg',
-      route: '/destinations',
-    },
-    {
-      title: 'Yala Wildlife Safari',
-      subtitle: 'Wild elephants & coastal lagoons',
-      tag: 'Wildlife',
-      imageUrl: '/images/yala-safari.jpg',
-      route: '/tours',
-    },
-  ];
   protected readonly selectedStatus = signal('ALL');
   protected readonly isLoading = signal(true);
   protected readonly toastMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
 
+  // Live bookings & wishlists
   protected readonly bookings = signal<LiveCustomerBooking[]>([]);
   protected readonly wishlists = signal<LiveWishlistItem[]>([]);
 
+  // Live all-in-one catalog
+  protected readonly exploreTab = signal<ExploreTab>('hotels');
+  protected readonly exploreQuery = signal('');
+  protected readonly hotels = signal<LiveHotelItem[]>([]);
+  protected readonly tours = signal<LiveTourItem[]>([]);
+  protected readonly guides = signal<LiveGuideItem[]>([]);
+  protected readonly destinations = signal<LiveDestinationItem[]>([]);
+
+  // Inline booking form states
+  protected readonly activeRoomId = signal<number | null>(null);
+  protected readonly hotelCheckIn = signal('2026-12-26');
+  protected readonly hotelCheckOut = signal('2026-12-28');
+  protected readonly hotelGuests = signal(2);
+
+  protected readonly activeTourId = signal<number | null>(null);
+  protected readonly tourDate = signal('2026-12-24');
+  protected readonly tourGuests = signal(2);
+
+  protected readonly activeGuideId = signal<number | null>(null);
+  protected readonly guideDate = signal('2026-12-25');
+  protected readonly guideGuests = signal(2);
+  protected readonly isBooking = signal(false);
+
+  // Review & history states
   protected readonly reviewingRef = signal<string | null>(null);
+  protected readonly historyRef = signal<string | null>(null);
   protected readonly reviewRating = signal(5);
   protected readonly reviewComment = signal('');
 
@@ -347,6 +788,52 @@ export class CustomerDashboard implements OnInit {
     const status = this.selectedStatus();
     if (status === 'ALL') return this.bookings();
     return this.bookings().filter((b) => b.status === status);
+  });
+
+  protected readonly filteredHotels = computed(() => {
+    const q = this.exploreQuery().trim().toLowerCase();
+    if (!q) return this.hotels();
+    return this.hotels().filter(
+      (h) =>
+        h.name.toLowerCase().includes(q) ||
+        h.address.toLowerCase().includes(q) ||
+        h.destination.name.toLowerCase().includes(q) ||
+        h.destination.district.toLowerCase().includes(q)
+    );
+  });
+
+  protected readonly filteredTours = computed(() => {
+    const q = this.exploreQuery().trim().toLowerCase();
+    if (!q) return this.tours();
+    return this.tours().filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.destination.name.toLowerCase().includes(q) ||
+        t.destination.district.toLowerCase().includes(q) ||
+        t.guide.user.fullName.toLowerCase().includes(q)
+    );
+  });
+
+  protected readonly filteredGuides = computed(() => {
+    const q = this.exploreQuery().trim().toLowerCase();
+    if (!q) return this.guides();
+    return this.guides().filter(
+      (g) =>
+        g.user.fullName.toLowerCase().includes(q) ||
+        g.serviceArea.toLowerCase().includes(q) ||
+        g.languages.some((l) => l.toLowerCase().includes(q))
+    );
+  });
+
+  protected readonly filteredDestinations = computed(() => {
+    const q = this.exploreQuery().trim().toLowerCase();
+    if (!q) return this.destinations();
+    return this.destinations().filter(
+      (d) =>
+        d.name.toLowerCase().includes(q) ||
+        d.district.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q)
+    );
   });
 
   protected readonly confirmedCount = computed(
@@ -358,6 +845,131 @@ export class CustomerDashboard implements OnInit {
 
   ngOnInit(): void {
     this.loadData();
+    this.loadCatalog();
+  }
+
+  protected jumpToExplore(tab: ExploreTab): void {
+    this.exploreTab.set(tab);
+    document.getElementById('explore')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  protected toggleHotelRoomForm(roomId: number): void {
+    this.errorMessage.set(null);
+    this.activeRoomId.set(this.activeRoomId() === roomId ? null : roomId);
+  }
+
+  protected bookHotelRoom(roomId: number, event: Event): void {
+    event.preventDefault();
+    this.errorMessage.set(null);
+    this.isBooking.set(true);
+
+    this.api
+      .post<{ bookingReference: string }>('/hotel-bookings', {
+        roomId,
+        checkIn: this.hotelCheckIn(),
+        checkOut: this.hotelCheckOut(),
+        guests: this.hotelGuests(),
+      })
+      .subscribe({
+        next: (res) => {
+          this.isBooking.set(false);
+          this.activeRoomId.set(null);
+          this.toastMessage.set(
+            `Hotel booking ${res.data.bookingReference} submitted (PENDING hotel confirmation)!`
+          );
+          this.loadData();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.isBooking.set(false);
+          this.errorMessage.set(
+            (err.error as { message?: string } | null)?.message ?? 'Unable to submit hotel booking.'
+          );
+        },
+      });
+  }
+
+  protected bookTour(tourId: number, event: Event): void {
+    event.preventDefault();
+    this.errorMessage.set(null);
+    this.isBooking.set(true);
+
+    this.api
+      .post<{ bookingReference: string }>('/tour-bookings', {
+        tourId,
+        tourDate: this.tourDate(),
+        guestCount: this.tourGuests(),
+      })
+      .subscribe({
+        next: (res) => {
+          this.isBooking.set(false);
+          this.activeTourId.set(null);
+          this.toastMessage.set(
+            `Tour booking ${res.data.bookingReference} submitted (PENDING guide confirmation)!`
+          );
+          this.loadData();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.isBooking.set(false);
+          this.errorMessage.set(
+            (err.error as { message?: string } | null)?.message ?? 'Unable to submit tour booking.'
+          );
+        },
+      });
+  }
+
+  protected bookGuide(guideId: number, event: Event): void {
+    event.preventDefault();
+    this.errorMessage.set(null);
+    this.isBooking.set(true);
+
+    this.api
+      .post<{ bookingReference: string }>('/guide-bookings', {
+        guideId,
+        bookingDate: this.guideDate(),
+        guestCount: this.guideGuests(),
+      })
+      .subscribe({
+        next: (res) => {
+          this.isBooking.set(false);
+          this.activeGuideId.set(null);
+          this.toastMessage.set(
+            `Guide booking ${res.data.bookingReference} submitted (PENDING guide confirmation)!`
+          );
+          this.loadData();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.isBooking.set(false);
+          this.errorMessage.set(
+            (err.error as { message?: string } | null)?.message ?? 'Unable to submit guide booking.'
+          );
+        },
+      });
+  }
+
+  protected isWishlisted(destinationId: number): boolean {
+    return this.wishlists().some((w) => w.destinationId === destinationId);
+  }
+
+  protected toggleWishlist(destinationId: number, name: string): void {
+    if (this.isWishlisted(destinationId)) {
+      this.api.delete(`/wishlists/${destinationId}`).subscribe({
+        next: () => {
+          this.wishlists.update((list) => list.filter((w) => w.destinationId !== destinationId));
+          this.toastMessage.set(`Removed "${name}" from your wishlist.`);
+        },
+      });
+    } else {
+      this.api.post(`/wishlists/${destinationId}`, {}).subscribe({
+        next: () => {
+          this.toastMessage.set(`Saved "${name}" to your wishlist!`);
+          this.loadData();
+        },
+      });
+    }
+  }
+
+  protected toggleHistory(reference: string): void {
+    this.historyRef.set(this.historyRef() === reference ? null : reference);
   }
 
   protected cancelBooking(reference: string): void {
@@ -406,6 +1018,21 @@ export class CustomerDashboard implements OnInit {
       next: () => {
         this.wishlists.update((list) => list.filter((w) => w.destinationId !== destinationId));
       },
+    });
+  }
+
+  protected loadCatalog(): void {
+    this.api.get<LiveHotelItem[]>('/hotels', { limit: 50 }).subscribe({
+      next: (res) => this.hotels.set(res.data ?? []),
+    });
+    this.api.get<LiveTourItem[]>('/tours', { limit: 50 }).subscribe({
+      next: (res) => this.tours.set(res.data ?? []),
+    });
+    this.api.get<LiveGuideItem[]>('/guides', { limit: 50 }).subscribe({
+      next: (res) => this.guides.set(res.data ?? []),
+    });
+    this.api.get<LiveDestinationItem[]>('/destinations', { limit: 50 }).subscribe({
+      next: (res) => this.destinations.set(res.data ?? []),
     });
   }
 

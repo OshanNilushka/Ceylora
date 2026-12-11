@@ -7,6 +7,7 @@ import { authorizeRoles } from '../../middleware/role.middleware.js';
 import { validateRequest } from '../../middleware/validate.middleware.js';
 import { sendSuccess } from '../../utils/apiResponse.js';
 import { AppError } from '../../utils/appError.js';
+import { buildPaginationMeta, parsePagination } from '../../utils/pagination.js';
 
 const router = Router();
 
@@ -21,32 +22,46 @@ const upsertGuideProfileSchema = z.object({
   }),
 });
 
-// Public: List ONLY APPROVED local tour guides
+// Public: List & paginate ONLY APPROVED local tour guides
 router.get('/', async (req, res, next) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const { page, limit, skip } = parsePagination(req);
 
-    const guides = await prisma.guide.findMany({
-      where: {
-        approvalStatus: ApprovalStatus.APPROVED,
-        ...(q
-          ? {
-              OR: [
-                { serviceArea: { contains: q, mode: 'insensitive' } },
-                { bio: { contains: q, mode: 'insensitive' } },
-                { user: { fullName: { contains: q, mode: 'insensitive' } } },
-              ],
-            }
-          : {}),
-      },
-      include: {
-        user: { select: { userId: true, fullName: true } },
-        tourPackages: { where: { status: ApprovalStatus.APPROVED } },
-      },
-      orderBy: { guideId: 'asc' },
-    });
+    const where = {
+      approvalStatus: ApprovalStatus.APPROVED,
+      ...(q
+        ? {
+            OR: [
+              { serviceArea: { contains: q, mode: 'insensitive' as const } },
+              { bio: { contains: q, mode: 'insensitive' as const } },
+              { user: { fullName: { contains: q, mode: 'insensitive' as const } } },
+            ],
+          }
+        : {}),
+    };
 
-    sendSuccess(res, guides, 'Approved local tour guides retrieved');
+    const [guides, total] = await Promise.all([
+      prisma.guide.findMany({
+        where,
+        include: {
+          user: { select: { userId: true, fullName: true } },
+          tourPackages: { where: { status: ApprovalStatus.APPROVED } },
+        },
+        orderBy: { guideId: 'asc' },
+        skip,
+        take: limit,
+      }),
+      prisma.guide.count({ where }),
+    ]);
+
+    sendSuccess(
+      res,
+      guides,
+      'Approved local tour guides retrieved',
+      200,
+      buildPaginationMeta(total, page, limit)
+    );
   } catch (error) {
     next(error);
   }

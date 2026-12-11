@@ -119,7 +119,7 @@ router.get('/dashboard', async (_req, res, next) => {
         providerName: h.owner.fullName,
         district: h.destination.district,
         status: h.approvalStatus,
-        imageUrl: h.destination.images[0]?.imageUrl ?? '/images/boutique-hotel.jpg',
+        imageUrl: h.imageUrl ?? h.destination.images[0]?.imageUrl ?? '/images/boutique-hotel.jpg',
         createdAt: h.createdAt,
       })),
       ...tours.map((t) => ({
@@ -129,7 +129,7 @@ router.get('/dashboard', async (_req, res, next) => {
         providerName: t.guide.user.fullName,
         district: t.destination.district,
         status: t.status,
-        imageUrl: t.destination.images[0]?.imageUrl ?? '/images/sigiriya.jpg',
+        imageUrl: t.imageUrl ?? t.destination.images[0]?.imageUrl ?? '/images/sigiriya.jpg',
         createdAt: t.createdAt,
       })),
       ...guides.map((g) => ({

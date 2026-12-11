@@ -7,6 +7,7 @@ import { authorizeRoles } from '../../middleware/role.middleware.js';
 import { validateRequest } from '../../middleware/validate.middleware.js';
 import { sendSuccess } from '../../utils/apiResponse.js';
 import { AppError } from '../../utils/appError.js';
+import { buildPaginationMeta, parsePagination } from '../../utils/pagination.js';
 
 const router = Router();
 
@@ -36,33 +37,47 @@ const updateDestinationSchema = z.object({
   }),
 });
 
-// Public: Browse & search PUBLISHED destinations (FR-01, FR-02)
+// Public: Browse, search & paginate PUBLISHED destinations (FR-01, FR-02, Section 2.3)
 router.get('/', async (req, res, next) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const district = typeof req.query.district === 'string' ? req.query.district.trim() : '';
+    const { page, limit, skip } = parsePagination(req);
 
-    const destinations = await prisma.destination.findMany({
-      where: {
-        status: PublishStatus.PUBLISHED,
-        ...(category && category !== 'All' ? { category } : {}),
-        ...(district ? { district: { contains: district, mode: 'insensitive' } } : {}),
-        ...(q
-          ? {
-              OR: [
-                { name: { contains: q, mode: 'insensitive' } },
-                { district: { contains: q, mode: 'insensitive' } },
-                { description: { contains: q, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
-      },
-      include: { images: true },
-      orderBy: { destinationId: 'asc' },
-    });
+    const where = {
+      status: PublishStatus.PUBLISHED,
+      ...(category && category !== 'All' ? { category } : {}),
+      ...(district ? { district: { contains: district, mode: 'insensitive' as const } } : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' as const } },
+              { district: { contains: q, mode: 'insensitive' as const } },
+              { description: { contains: q, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
 
-    sendSuccess(res, destinations, 'Published destinations retrieved');
+    const [destinations, total] = await Promise.all([
+      prisma.destination.findMany({
+        where,
+        include: { images: true },
+        orderBy: { destinationId: 'asc' },
+        skip,
+        take: limit,
+      }),
+      prisma.destination.count({ where }),
+    ]);
+
+    sendSuccess(
+      res,
+      destinations,
+      'Published destinations retrieved',
+      200,
+      buildPaginationMeta(total, page, limit)
+    );
   } catch (error) {
     next(error);
   }

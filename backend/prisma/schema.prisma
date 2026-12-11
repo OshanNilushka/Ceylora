@@ -151,6 +151,7 @@ model Hotel {
   name           String         @db.VarChar(150)
   description    String         @db.Text
   address        String         @db.VarChar(300)
+  imageUrl       String?        @map("image_url") @db.VarChar(500)
   approvalStatus ApprovalStatus @default(PENDING) @map("approval_status")
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
@@ -241,6 +242,7 @@ model TourPackage {
   price          Decimal        @db.Decimal(10, 2)
   capacity       Int
   meetingDetails String?        @map("meeting_details") @db.VarChar(300)
+  imageUrl       String?        @map("image_url") @db.VarChar(500)
   status         ApprovalStatus @default(PENDING)
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
